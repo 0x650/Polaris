@@ -1,0 +1,58 @@
+#ifndef THREAD_H
+#define THREAD_H
+
+#include <klibc/llist.h>
+#include <locks/spinlock.h>
+#include <reg.h>
+#include <stddef.h>
+#include <stdint.h>
+
+struct process;
+
+enum thread_state {
+	THREAD_IDLE,
+	THREAD_READY,
+	THREAD_RUNNING,
+	THREAD_WAITING,
+	THREAD_TERMINATED,
+};
+
+struct thread {
+	size_t tid;
+
+	size_t last_scheduled_at;
+
+	struct spinlock lock;
+
+	enum thread_state state;
+
+	uintptr_t kernel_stack_base;
+	uintptr_t stack_base;
+
+	registers_t registers;
+
+	struct process *mother_proc;
+
+	llist_node_t q_link;
+	llist_node_t p_link;
+};
+
+struct thread *thread_new_kernel_thread(uintptr_t pc, uintptr_t arg);
+struct thread *thread_new_idle(void);
+
+struct thread *thread_new_user_thread(struct process *mother_proc, uintptr_t pc,
+									  uintptr_t arg, uintptr_t stack_base,
+									  size_t stack_size);
+
+struct thread *thread_new_user_thread_given_context(struct process *mother_proc,
+													registers_t *regs);
+
+void thread_setup_context(registers_t *regs, bool user, uintptr_t stack_base,
+						  size_t stack_size, uintptr_t pc, uintptr_t arg);
+void thread_destroy_context(struct thread *thrd);
+
+void thread_exit(void);
+
+void syscall_thread_exit(void *ctx);
+
+#endif

@@ -1,0 +1,72 @@
+#ifndef RESOURCE_H
+#define RESOURCE_H
+
+#include <fcntl.h>
+#include <locks/mutex.h>
+#include <mm/pa.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#define FILE_CREATION_FLAGS_MASK \
+	(O_CREAT | O_DIRECTORY | O_EXCL | O_NOCTTY | O_NOFOLLOW | O_TRUNC)
+#define FILE_DESCRIPTOR_FLAGS_MASK (O_CLOEXEC)
+#define FILE_STATUS_FLAGS_MASK \
+	(~(FILE_CREATION_FLAGS_MASK | FILE_DESCRIPTOR_FLAGS_MASK))
+
+struct vfs_node;
+
+struct resource;
+
+struct resource_handle;
+
+struct resource_ops {
+	int (*open)(struct vfs_node *, struct resource_handle *);
+	int (*close)(struct resource_handle *);
+	void (*destroy)(struct resource *);
+
+	ssize_t (*read)(struct resource *, void *, size_t, off_t);
+	ssize_t (*write)(struct resource *, const void *, size_t, off_t);
+	int (*ioctl)(struct resource *, uint64_t, uintptr_t);
+	int (*truncate)(struct resource *, off_t);
+
+	int (*read_page)(struct resource *res, struct page *page, size_t page_idx);
+	int (*write_page)(struct resource *res, struct page *page, size_t page_idx);
+};
+
+struct resource_page_cache {
+	struct page_array *pages;
+	size_t dirty_page_count;
+	llist_t dirty_pages;
+};
+
+struct resource {
+	struct mutex lock;
+
+	struct vfs_node *node;
+
+	struct resource_page_cache pc;
+
+	struct resource_ops ops;
+	int status;
+
+	size_t refcount;
+	uint32_t tag;
+
+	struct stat stat;
+
+	bool is_dirty;
+	llist_node_t d_links;
+};
+
+struct resource_handle {
+	struct resource *res;
+	off_t position;
+	int flags;
+};
+
+void *resource_create(size_t length, uint32_t tag);
+void resource_ref(struct resource *res);
+void resource_unref(struct resource *res);
+dev_t resource_create_dev_id(void);
+
+#endif

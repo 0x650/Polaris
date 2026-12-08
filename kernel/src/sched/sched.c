@@ -1,0 +1,189 @@
+#include <asm/asm.h>
+#include <debug/debug.h>
+#include <klibc/llist.h>
+#include <klibc/misc.h>
+#include <locks/spinlock.h>
+#include <sched/process.h>
+#include <sched/sched.h>
+#include <sched/thread.h>
+#include <sys/prcb.h>
+#include <sys/types.h>
+
+void sched_push_thread_to_queue(struct run_queue *queue, struct thread *thrd) {
+	spinlock_acquire(&queue->lock);
+
+	llist_push_back(&queue->ready_queue, &thrd->q_link);
+	queue->count++;
+
+	spinlock_release(&queue->lock);
+}
+
+struct thread *sched_pop_thread_from_queue(struct run_queue *queue) {
+	struct thread *thrd = NULL;
+
+	spinlock_acquire(&queue->lock);
+
+	if (queue->count == 0) {
+		spinlock_release(&queue->lock);
+		return NULL;
+	}
+
+	llist_node_t *node = llist_pop_front(&queue->ready_queue);
+	thrd = CONTAINER_OF(node, struct thread, q_link);
+
+	queue->count--;
+
+	spinlock_release(&queue->lock);
+
+	return thrd;
+}
+
+void sched_enqueue_thread(struct thread *thrd) {
+	struct run_queue *best_queue = NULL;
+
+	size_t smallest = SIZE_MAX;
+	for (size_t i = 0; i < prcb_query_processor_count(); i++) {
+		struct prcb *p = prcb_query_processor_by_id(i);
+
+		if (__atomic_load_n(&p->thread_queue.count, __ATOMIC_RELAXED) <
+			smallest) {
+			smallest = p->thread_queue.count;
+			best_queue = &p->thread_queue;
+		}
+	}
+
+	sched_push_thread_to_queue(best_queue, thrd);
+}
+
+void sched_enqueue_new_thread(struct thread *thrd) {
+	struct run_queue *best_queue = NULL;
+
+	size_t smallest = SIZE_MAX;
+	for (size_t i = 0; i < prcb_query_processor_count(); i++) {
+		struct prcb *p = prcb_query_processor_by_id(i);
+
+		if (__atomic_load_n(&p->thread_queue.count, __ATOMIC_RELAXED) <
+			smallest) {
+			smallest = p->thread_queue.count;
+			best_queue = &p->thread_queue;
+		}
+	}
+
+	sched_push_thread_to_queue(best_queue, thrd);
+}
+
+void sched_push_running_thread_to_wait_queue(struct wait_queue *queue) {
+	spinlock_acquire(&queue->lock);
+	llist_push_back(&queue->wait_queue, &sched_get_running_thread()->q_link);
+	queue->count++;
+	sched_get_running_thread()->state = THREAD_WAITING;
+	spinlock_release(&queue->lock);
+
+	sched_yield();
+}
+
+void sched_wake_up_wait_queue(struct wait_queue *queue) {
+	spinlock_acquire(&queue->lock);
+	if (queue->count == 0) {
+		spinlock_release(&queue->lock);
+		return;
+	}
+
+	LLIST_FOR_EACH_SAFE(queue->wait_queue, current, next) {
+		struct thread *thrd = CONTAINER_OF(current, struct thread, q_link);
+		queue->count--;
+		llist_node_delete(&queue->wait_queue, &thrd->q_link);
+
+		spinlock_acquire(&thrd->lock);
+		thrd->state = THREAD_READY;
+		spinlock_release(&thrd->lock);
+		sched_enqueue_thread(thrd);
+	}
+	spinlock_release(&queue->lock);
+}
+
+void sched_wake_up_thread_in_wait_queue(struct wait_queue *queue,
+										struct thread *thrd) {
+	spinlock_acquire(&thrd->lock);
+	thrd->state = THREAD_READY;
+	spinlock_release(&thrd->lock);
+
+	spinlock_acquire(&queue->lock);
+	queue->count--;
+	llist_node_delete(&queue->wait_queue, &thrd->q_link);
+	spinlock_release(&queue->lock);
+
+	sched_enqueue_thread(thrd);
+}
+
+void sched_pop_thread_in_wait_queue(struct wait_queue *queue) {
+	spinlock_acquire(&queue->lock);
+
+	if (queue->count == 0) {
+		spinlock_release(&queue->lock);
+		return;
+	}
+
+	llist_node_t *node = llist_pop_front(&queue->wait_queue);
+	struct thread *thrd = CONTAINER_OF(node, struct thread, q_link);
+
+	queue->count--;
+	spinlock_release(&queue->lock);
+
+	spinlock_acquire(&thrd->lock);
+	thrd->state = THREAD_READY;
+	spinlock_release(&thrd->lock);
+
+	sched_enqueue_thread(thrd);
+}
+
+void sched_yield(void) {
+	struct thread *me = sched_get_running_thread();
+
+	sched_arch_request_yield();
+
+	while (me->state != THREAD_RUNNING) {
+		pause();
+	}
+}
+
+void sched_idle_loop(void) {
+	for (;;) {
+		halt();
+	}
+}
+
+void kernel_main(void);
+void phys_zero_page_thread(void);
+void pc_dirty_page_writer_thread(void);
+
+void sched_init(struct handover *handover) {
+	kernel_process = process_new_given_address_space("kernel_tasks", NULL,
+													 &kernel_address_space);
+
+	if (kernel_process == NULL) {
+		PANIC("Failed to create kernel process");
+	}
+
+	struct thread *kernel_main_thread =
+		thread_new_kernel_thread((uintptr_t)kernel_main, (uintptr_t)handover);
+	if (kernel_main_thread == NULL) {
+		PANIC("Failed to create kernel main thread");
+	}
+
+	struct thread *zero_page_thread =
+		thread_new_kernel_thread((uintptr_t)phys_zero_page_thread, 0);
+	if (zero_page_thread == NULL) {
+		PANIC("Failed to create zero page thread");
+	}
+
+	struct thread *dirty_page_writer_thread =
+		thread_new_kernel_thread((uintptr_t)pc_dirty_page_writer_thread, 0);
+	if (dirty_page_writer_thread == NULL) {
+		PANIC("Failed to create dirty page writer thread");
+	}
+
+	sched_enqueue_new_thread(kernel_main_thread);
+	sched_enqueue_new_thread(zero_page_thread);
+	sched_enqueue_new_thread(dirty_page_writer_thread);
+}

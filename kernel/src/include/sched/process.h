@@ -1,0 +1,50 @@
+#ifndef PROCESS_H
+#define PROCESS_H
+
+#include <klibc/llist.h>
+#include <mm/virt.h>
+#include <sched/thread.h>
+
+enum process_state {
+	PROCESS_READY,
+	PROCESS_RUNNING,
+	PROCESS_ZOMBIE,
+	PROCESS_TERMINATED
+};
+
+struct process {
+	struct mutex lock;
+
+	size_t pid;
+	char *name;
+
+	struct process *parent_proc;
+
+	enum process_state state;
+
+	size_t thread_count;
+	llist_t threads;
+
+	size_t child_proc_count;
+	llist_t child_procs;
+
+	struct address_space *addr_space;
+
+	llist_node_t p_links;
+	llist_node_t c_links;
+};
+
+extern struct process *kernel_process;
+extern struct process *init_process;
+extern llist_t process_list;
+
+struct process *
+process_new_given_address_space(char *name, struct process *parent_proc,
+								struct address_space *addr_space);
+void process_terminate(struct process *proc);
+void process_destroy(struct process *proc);
+
+int syscall_fork(registers_t *regs);
+void syscall_exit(void *ctx);
+
+#endif

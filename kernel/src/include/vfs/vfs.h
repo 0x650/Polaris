@@ -1,0 +1,59 @@
+#ifndef VFS_H
+#define VFS_H
+
+#include <dirent.h>
+#include <klibc/llist.h>
+#include <locks/mutex.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/stat.h>
+#include <vfs/resource.h>
+
+struct vfs_filesystem;
+
+struct vfs_node {
+	struct mutex lock;
+	char *name;
+
+	struct vfs_node *parent;
+	struct vfs_node *mount;
+
+	struct resource *res;
+	struct vfs_filesystem *fs;
+
+	size_t child_nodes_count;
+	llist_t child_nodes;
+	llist_node_t links;
+};
+
+struct vfs_filesystem {
+	void (*populate)(struct vfs_filesystem *, struct vfs_node *);
+	struct vfs_node *(*create)(struct vfs_filesystem *, struct vfs_node *,
+							   const char *, mode_t);
+};
+
+struct filesystem {
+	char *name;
+	int (*mount)(struct vfs_node *, const char *, struct vfs_node **);
+};
+
+struct vfs_node *vfs_create_node(const char *name, struct vfs_node *parent);
+void vfs_destroy_node(struct vfs_node *node);
+void vfs_dump_node(struct vfs_node *node);
+int vfs_path_to_node(struct vfs_node *root_node, struct vfs_node *cwd_node,
+					 const char *path, int flags, mode_t mode,
+					 struct vfs_node **node);
+int vfs_mount(struct vfs_node *parent, const char *source, const char *target,
+			  const char *filesystem_name);
+bool vfs_register_filesystem(const char *name, void *fs_mount);
+
+int vfs_open(struct vfs_node *root_node, struct vfs_node *cwd_node,
+			 const char *path, int flags, mode_t mode,
+			 struct resource_handle **out);
+int vfs_close(struct resource_handle *handle);
+ssize_t vfs_read(struct resource_handle *handle, void *buffer, size_t length);
+ssize_t vfs_write(struct resource_handle *handle, const void *buffer,
+				  size_t length);
+int vfs_seek(struct resource_handle *handle, off_t offset, int whence);
+
+#endif

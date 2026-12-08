@@ -1,0 +1,77 @@
+#include <asm/asm.h>
+#include <debug/debug.h>
+#include <io/ports.h>
+#include <klibc/mem.h>
+#include <klibc/printf.h>
+#include <locks/spinlock.h>
+#include <stdarg.h>
+#include <sys/prcb.h>
+
+static struct spinlock print_lock = {0};
+
+void kprintf(const char *fmt, ...) {
+	va_list args = {0};
+
+	va_start(args, fmt);
+
+	spinlock_acquire(&print_lock);
+	vprintf_(fmt, args);
+	spinlock_release(&print_lock);
+
+	va_end(args);
+}
+
+void smp_halt_others(void);
+
+static bool is_in_panic = false;
+
+void panic_(const char *filename, int line, uintptr_t ip, uintptr_t bp,
+			const char *fmt, ...) {
+	if (is_in_panic) {
+		for (;;)
+			;
+	}
+	// Forcefully release whoever else is holding the print lock
+	spinlock_release(&print_lock);
+
+	is_in_panic = true;
+
+	spinlock_acquire(&print_lock);
+
+	smp_halt_others();
+
+	printf_("\033[31mpanic: ");
+
+	va_list args = {0};
+	va_start(args, fmt);
+	vprintf_(fmt, args);
+	va_end(args);
+
+	if (fmt[strlen(fmt) - 1] != '\n' && fmt[strlen(fmt) - 2] != '\n') {
+		putchar_('\r');
+		putchar_('\n');
+	}
+
+	if (filename != NULL) {
+		printf_("Panic called at %s:%d", filename, line);
+	}
+
+	struct prcb *calling_processor = prcb_query_current_processor();
+	if (calling_processor != NULL) {
+		printf_(" by processor %zu", calling_processor->processor_id);
+	}
+
+	printf_("\r\n");
+
+	backtrace(ip, bp);
+
+	printf_("\033[0m");
+
+	for (;;) {
+		halt();
+	}
+}
+
+void syscall_debug(void *ctx, const char *string) {
+	kprintf("%s", string);
+}

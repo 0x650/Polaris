@@ -1,0 +1,136 @@
+#include <asm/asm.h>
+#include <debug/debug.h>
+#include <dev/streams.h>
+#include <errno.h>
+#include <handover.h>
+#include <klibc/elf.h>
+#include <klibc/mem.h>
+#include <mm/alloc.h>
+#include <mm/mmap.h>
+#include <mm/virt.h>
+#include <sched/event.h>
+#include <sched/process.h>
+#include <sys/prcb.h>
+#include <vfs/devtmpfs.h>
+#include <vfs/ramdisk.h>
+#include <vfs/tmpfs.h>
+#include <vfs/vfs.h>
+
+extern struct process *init_process;
+
+void kernel_main(struct handover *handover) {
+	cli();
+	kprintf("Hello I am %s running on processor %zu\r\n",
+			sched_get_running_thread()->mother_proc->name,
+			prcb_query_current_processor()->processor_id);
+	sti();
+
+	tmpfs_init();
+	devtmpfs_init();
+
+	int ret = vfs_mount(NULL, NULL, "/", "tmpfs");
+	if (ret < 0) {
+		PANIC("Failed to mount \"/\" %d\r\n", ret);
+	}
+
+	struct vfs_node *dev_node = NULL;
+	ret = vfs_path_to_node(NULL, NULL, "/dev", O_CREAT, S_IFDIR | 0755,
+						   &dev_node);
+	if (ret < 0) {
+		PANIC("Failed to create \"/dev\" %d\r\n", ret);
+	}
+
+	vfs_mount(NULL, NULL, "/dev", "devtmpfs");
+	if (ret < 0) {
+		PANIC("Failed to mount \"/dev\" %d\r\n", ret);
+	}
+
+	streams_init();
+
+	if (handover->ramdisk_address == NULL || handover->ramdisk_size == 0) {
+		PANIC("No ramdisk was provided\r\n");
+	}
+
+	ramdisk_load(handover->ramdisk_address, handover->ramdisk_size);
+
+	vfs_dump_node(NULL);
+
+	struct address_space *init_address_space = virt_new_address_space();
+	if (init_address_space == NULL) {
+		PANIC("Failed to create init process address space\r\n");
+	}
+
+	init_process = process_new_given_address_space(
+		"init", sched_get_running_thread()->mother_proc, init_address_space);
+	if (init_process == NULL) {
+		PANIC("Failed to create init process\r\n");
+	}
+
+	char *init_paths[] = {
+		"/user.elf",	  "/init", "/bin/init", "/usr/bin/init", "/sbin/init",
+		"/usr/sbin/init", "/sh",   "/bin/sh",	"/usr/bin/sh",	 NULL};
+
+	struct resource_handle *handle = NULL;
+	for (size_t i = 0; init_paths[i] != NULL; i++) {
+		ret = vfs_open(NULL, NULL, init_paths[i], O_RDONLY, 0, &handle);
+		if (ret >= 0) {
+			break;
+		}
+	}
+
+	if (handle == NULL) {
+		PANIC("Failed to find init binary to run");
+	}
+
+	const char *ld_path = NULL;
+
+	struct auxval init_auxv = {0};
+	ret = elf_load_user_binary(init_address_space, handle->res, &init_auxv, 0,
+							   &ld_path);
+
+	uintptr_t entry_point = init_auxv.at_entry;
+
+	vfs_close(handle);
+
+	if (ret < 0) {
+		PANIC("Failed to load init binary: %d", ret);
+	}
+
+	if (ld_path != NULL) {
+		struct auxval ld_auxv = {0};
+		ret = vfs_open(NULL, NULL, ld_path, O_RDONLY, 0, &handle);
+		if (ret < 0) {
+			PANIC("Failed to find init binary loader");
+		}
+
+		ret = elf_load_user_binary(init_address_space, handle->res, &init_auxv,
+								   0x40000000, &ld_path);
+		if (ret < 0) {
+			PANIC("Failed to load init binary loader");
+		}
+
+		kfree(ld_path, 'DLFE');
+
+		entry_point = ld_auxv.at_entry;
+
+		vfs_close(handle);
+	}
+
+	ret = mmap_map_anon_range(init_address_space, VIRT_USER_STACK_ADDRESS,
+							  VIRT_USER_STACK_SIZE, PROT_WRITE | PROT_READ,
+							  false);
+	if (ret < 0) {
+		PANIC("Failed to map stack for init thread");
+	}
+
+	struct thread *init_thread =
+		thread_new_user_thread(init_process, entry_point, 0,
+							   VIRT_USER_STACK_ADDRESS, VIRT_USER_STACK_SIZE);
+	if (init_thread == NULL) {
+		PANIC("Failed to create init thread");
+	}
+
+	sched_enqueue_new_thread(init_thread);
+
+	thread_exit();
+}
