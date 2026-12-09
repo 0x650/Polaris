@@ -53,6 +53,7 @@ void thread_destroy_context(struct thread *thrd);
 
 void thread_exit(void);
 
+int syscall_thread_new(void *ctx, uintptr_t pc, uintptr_t sp);
 void syscall_thread_exit(void *ctx);
 
 #endif

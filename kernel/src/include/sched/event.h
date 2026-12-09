@@ -12,5 +12,6 @@ struct event {
 void event_trigger(struct event *ev);
 void event_reset(struct event *ev);
 void event_wait(struct event *ev);
+bool event_test(struct event *ev);
 
 #endif

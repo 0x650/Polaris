@@ -37,7 +37,7 @@ int fault_handle(uintptr_t addr, int fault_type) {
 	struct mmap_mapped_range *range = mmap_find_range(addr_space, addr);
 	if (range == NULL) {
 		mutex_release(&addr_space->lock);
-		return -ENOENT;
+		return -EFAULT;
 	}
 
 	if (!fault_check_permissions(range->protections, fault_type)) {

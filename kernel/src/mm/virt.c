@@ -67,3 +67,20 @@ struct address_space *virt_clone_address_space(struct address_space *src) {
 
 	return dst;
 }
+
+bool virt_validate_pointer(struct address_space *addr_space, void *ptr,
+						   size_t length) {
+	mutex_acquire(&addr_space->lock);
+
+	struct mmap_mapped_range *range =
+		mmap_find_range(addr_space, (uintptr_t)ptr);
+
+	mutex_release(&addr_space->lock);
+
+	if (range == NULL) {
+		return false;
+	}
+
+	return (uintptr_t)ptr >= range->base &&
+		   (uintptr_t)ptr <= range->base + range->length;
+}

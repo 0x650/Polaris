@@ -22,8 +22,8 @@ static struct vfs_node *vfs_create_node_(const char *name,
 		return NULL;
 	}
 
-	memset(node, 0, sizeof(struct vfs_node));
-
+	memzero(node, sizeof(struct vfs_node));
+	
 	node->name = kmalloc(strlen(name) + 1, 'NVSF');
 	if (node->name == NULL) {
 		kfree(node, ' SFV');

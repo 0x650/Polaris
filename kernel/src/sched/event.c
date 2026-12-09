@@ -16,3 +16,7 @@ void event_wait(struct event *ev) {
 	}
 	sched_push_running_thread_to_wait_queue(&ev->waiters);
 }
+
+bool event_test(struct event *ev) {
+	return __atomic_load_n(&ev->state, __ATOMIC_RELAXED);
+}

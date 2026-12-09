@@ -31,4 +31,7 @@ struct address_space *virt_new_address_space(void);
 void virt_destroy_address_space(struct address_space *addr_space);
 struct address_space *virt_clone_address_space(struct address_space *src);
 
+bool virt_validate_pointer(struct address_space *addr_space, void *ptr,
+						   size_t length);
+
 #endif

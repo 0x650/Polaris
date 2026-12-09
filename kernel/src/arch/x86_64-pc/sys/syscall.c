@@ -8,9 +8,16 @@
 
 #define SYSCALL(x) {.name = #x, .handler = x}
 
+// clang-format off
 struct syscall_entry syscall_table[] = {
-	SYSCALL(syscall_debug), SYSCALL(syscall_exit), SYSCALL(syscall_thread_exit),
-	SYSCALL(syscall_fork)};
+	SYSCALL(syscall_debug),
+	SYSCALL(syscall_exit),
+	SYSCALL(syscall_thread_exit),
+	SYSCALL(syscall_fork),
+	SYSCALL(syscall_thread_new),
+	SYSCALL(syscall_waitpid)
+};
+// clang-format on
 
 #define TABLE_SIZE sizeof(syscall_table) / sizeof(syscall_table[0])
 

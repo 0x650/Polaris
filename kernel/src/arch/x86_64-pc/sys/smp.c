@@ -192,8 +192,9 @@ void smp_halt_others(void) {
 
 	nmi_state |= (1 << 0);
 	uint64_t icr = LAPIC_ICR_DELIVERY_NMI | LAPIC_ICR_SHORTHAND_ALL_EXCL;
-	lapic_write(LAPIC_REG_ICR_HI, icr);
-	lapic_write(LAPIC_REG_ICR_LO, icr >> 32);
+
+	lapic_write(LAPIC_REG_ICR_HI, icr >> 32);
+	lapic_write(LAPIC_REG_ICR_LO, icr);
 }
 
 void sched_arch_request_yield(void) {

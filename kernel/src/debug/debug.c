@@ -4,6 +4,9 @@
 #include <klibc/mem.h>
 #include <klibc/printf.h>
 #include <locks/spinlock.h>
+#include <sched/process.h>
+#include <sched/sched.h>
+#include <sched/thread.h>
 #include <stdarg.h>
 #include <sys/prcb.h>
 
@@ -62,6 +65,14 @@ void panic_(const char *filename, int line, uintptr_t ip, uintptr_t bp,
 	}
 
 	printf_("\r\n");
+
+	struct thread *running_thread = sched_get_running_thread();
+	if (running_thread != NULL) {
+		printf_("Running thread tid: %zu\r\n", running_thread->tid);
+		printf_("Process corresponding to running thread: %s (%zu)\r\n",
+				running_thread->mother_proc->name,
+				running_thread->mother_proc->pid);
+	}
 
 	backtrace(ip, bp);
 

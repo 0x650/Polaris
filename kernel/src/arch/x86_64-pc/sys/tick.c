@@ -26,6 +26,7 @@ void timer_tick_handler(registers_t *r) {
 				break;
 			case THREAD_TERMINATED:
 				thread_destroy_context(running_thread);
+				running_thread = NULL;
 				break;
 			case THREAD_WAITING:
 			case THREAD_IDLE:

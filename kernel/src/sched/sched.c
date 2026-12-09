@@ -9,6 +9,8 @@
 #include <sys/prcb.h>
 #include <sys/types.h>
 
+bool sched_running = false;
+
 void sched_push_thread_to_queue(struct run_queue *queue, struct thread *thrd) {
 	spinlock_acquire(&queue->lock);
 
@@ -186,4 +188,6 @@ void sched_init(struct handover *handover) {
 	sched_enqueue_new_thread(kernel_main_thread);
 	sched_enqueue_new_thread(zero_page_thread);
 	sched_enqueue_new_thread(dirty_page_writer_thread);
+
+	sched_running = true;
 }

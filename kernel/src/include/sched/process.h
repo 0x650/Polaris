@@ -3,6 +3,7 @@
 
 #include <klibc/llist.h>
 #include <mm/virt.h>
+#include <sched/event.h>
 #include <sched/thread.h>
 
 enum process_state {
@@ -30,6 +31,11 @@ struct process {
 
 	struct address_space *addr_space;
 
+	int exit_status;
+
+	struct event termination_event;
+	struct event child_termination_event;
+
 	llist_node_t p_links;
 	llist_node_t c_links;
 };
@@ -44,7 +50,13 @@ process_new_given_address_space(char *name, struct process *parent_proc,
 void process_terminate(struct process *proc);
 void process_destroy(struct process *proc);
 
+struct process *
+process_get_recently_terminated_child_process(struct process *proc);
+struct process *process_get_child_process_by_pid(struct process *proc,
+												 size_t pid);
+
 int syscall_fork(registers_t *regs);
-void syscall_exit(void *ctx);
+void syscall_exit(void *ctx, int status);
+int syscall_waitpid(void *ctx, int pid, int *status, int options);
 
 #endif

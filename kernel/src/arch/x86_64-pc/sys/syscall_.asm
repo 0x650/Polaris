@@ -6,8 +6,8 @@ global syscall_entry
 syscall_entry:
 	swapgs
 
-	mov qword [gs:0016], rsp
-	mov rsp, qword [gs:0008]
+	mov qword [gs:0016], rsp ; prcb->user_stack
+	mov rsp, qword [gs:0008] ; prcb->kernel_stack
 
 	cld
 
@@ -59,7 +59,10 @@ syscall_entry:
 
 	add rsp, 24
 
-	mov rsp, qword [gs:0016]
+	pop rcx
+	add rsp, 8
+	pop r11
+	pop rsp
 
 	swapgs
 

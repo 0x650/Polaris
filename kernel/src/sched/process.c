@@ -39,6 +39,9 @@ process_new_given_address_space(char *name, struct process *parent_proc,
 	llist_push_back(&process_list, &proc->p_links);
 	mutex_release(&process_list_lock);
 
+	event_reset(&proc->termination_event);
+	event_reset(&proc->child_termination_event);
+
 	if (parent_proc != NULL) {
 		proc->parent_proc = parent_proc;
 		mutex_acquire(&parent_proc->lock);
@@ -55,25 +58,31 @@ void process_terminate(struct process *proc) {
 		PANIC("Attempted to terminate %s process!", proc->name);
 	}
 
+	bool terminating_self = sched_get_running_thread()->mother_proc == proc;
+
 	mutex_acquire(&proc->lock);
+
 	proc->state = PROCESS_ZOMBIE;
 	LLIST_FOR_EACH_SAFE(proc->threads, current, next) {
 		struct thread *thrd = CONTAINER_OF(current, struct thread, p_link);
 		if (thrd != sched_get_running_thread()) {
 			spinlock_acquire(&thrd->lock);
-		}
-		thrd->state = THREAD_TERMINATED;
-		if (thrd != sched_get_running_thread()) {
+			thrd->state = THREAD_TERMINATED;
 			spinlock_release(&thrd->lock);
 		}
 	}
 
-	virt_destroy_address_space(proc->addr_space);
-
 	mutex_release(&proc->lock);
 
-	if (sched_get_running_thread()->mother_proc == proc) {
-		sched_yield();
+	struct process *parent = proc->parent_proc;
+
+	event_trigger(&proc->termination_event);
+	if (proc->parent_proc != NULL) {
+		event_trigger(&parent->child_termination_event);
+	}
+
+	if (terminating_self) {
+		thread_exit();
 	}
 }
 
@@ -101,7 +110,45 @@ void process_destroy(struct process *proc) {
 		mutex_release(&init_process->lock);
 	}
 
+	virt_destroy_address_space(proc->addr_space);
+
 	kfree(proc, 'CORP');
+}
+
+struct process *
+process_get_recently_terminated_child_process(struct process *proc) {
+	mutex_acquire(&proc->lock);
+
+	LLIST_FOR_EACH_SAFE(proc->child_procs, current, next) {
+		struct process *child_proc =
+			CONTAINER_OF(current, struct process, c_links);
+		if (child_proc->state == PROCESS_ZOMBIE) {
+			mutex_release(&proc->lock);
+			return child_proc;
+		}
+	}
+
+	mutex_release(&proc->lock);
+
+	return NULL;
+}
+
+struct process *process_get_child_process_by_pid(struct process *proc,
+												 size_t pid) {
+	mutex_acquire(&proc->lock);
+
+	LLIST_FOR_EACH_SAFE(proc->child_procs, current, next) {
+		struct process *child_proc =
+			CONTAINER_OF(current, struct process, c_links);
+		if (child_proc->pid == pid) {
+			mutex_release(&proc->lock);
+			return child_proc;
+		}
+	}
+
+	mutex_release(&proc->lock);
+
+	return NULL;
 }
 
 int syscall_fork(registers_t *regs) {
@@ -140,7 +187,71 @@ int syscall_fork(registers_t *regs) {
 	return forked_process->pid;
 }
 
-void syscall_exit(void *ctx) {
+void syscall_exit(void *ctx, int status) {
 	(void)ctx;
+	sched_get_running_thread()->mother_proc->exit_status = status;
 	process_terminate(sched_get_running_thread()->mother_proc);
+}
+
+#define WNOHANG 1
+
+int syscall_waitpid(void *ctx, int pid, int *status, int options) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	int ret = 0;
+
+	if (!virt_validate_pointer(running_proc->addr_space, status, sizeof(int))) {
+		return -EFAULT;
+	}
+
+	if (running_proc->child_proc_count == 0) {
+		return -ECHILD;
+	}
+
+	if (pid == -1) {
+		if ((options & WNOHANG) != 0) {
+			if (!event_test(&running_proc->child_termination_event)) {
+				return 0;
+			}
+		} else {
+			event_wait(&running_proc->child_termination_event);
+		}
+
+		event_reset(&running_proc->child_termination_event);
+
+		struct process *terminated_process =
+			process_get_recently_terminated_child_process(running_proc);
+
+		if (terminated_process == NULL) {
+			return -ECHILD;
+		}
+
+		ret = terminated_process->pid;
+		*status = terminated_process->exit_status;
+		process_destroy(terminated_process);
+		return ret;
+	}
+
+	struct process *child_process =
+		process_get_child_process_by_pid(running_proc, pid);
+
+	if (child_process == NULL) {
+		return -ECHILD;
+	}
+
+	if ((options & WNOHANG) != 0) {
+		if (!event_test(&child_process->termination_event)) {
+			return 0;
+		}
+	} else {
+		event_wait(&child_process->termination_event);
+	}
+
+	ret = child_process->pid;
+	*status = child_process->exit_status;
+	process_destroy(child_process);
+	return ret;
 }

@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <klibc/mem.h>
 #include <mm/alloc.h>
 #include <sched/process.h>
@@ -29,6 +30,7 @@ struct thread *thread_new_kernel_thread(uintptr_t pc, uintptr_t arg) {
 						 PROCESSOR_STACK_SIZE, pc, arg);
 
 	thrd->mother_proc = kernel_process;
+
 	mutex_acquire(&thrd->mother_proc->lock);
 	llist_push_back(&thrd->mother_proc->threads, &thrd->p_link);
 	thrd->mother_proc->thread_count++;
@@ -62,6 +64,7 @@ struct thread *thread_new_user_thread(struct process *mother_proc, uintptr_t pc,
 						 arg);
 
 	thrd->mother_proc = mother_proc;
+
 	mutex_acquire(&thrd->mother_proc->lock);
 	llist_push_back(&thrd->mother_proc->threads, &thrd->p_link);
 	thrd->mother_proc->thread_count++;
@@ -93,7 +96,8 @@ struct thread *thread_new_user_thread_given_context(struct process *mother_proc,
 	thrd->registers = *regs;
 
 	thrd->mother_proc = mother_proc;
-	mutex_release(&thrd->mother_proc->lock);
+
+	mutex_acquire(&thrd->mother_proc->lock);
 	llist_push_back(&thrd->mother_proc->threads, &thrd->p_link);
 	thrd->mother_proc->thread_count++;
 	mutex_release(&thrd->mother_proc->lock);
@@ -130,16 +134,35 @@ struct thread *thread_new_idle(void) {
 
 void thread_destroy_context(struct thread *thrd) {
 	kfree((void *)thrd->kernel_stack_base, 'KATS');
-	mutex_acquire(&thrd->mother_proc->lock);
-	llist_node_delete(&thrd->mother_proc->threads, &thrd->p_link);
-	thrd->mother_proc->thread_count--;
-	mutex_release(&thrd->mother_proc->lock);
 	kfree(thrd, 'DRHT');
 }
 
 void thread_exit(void) {
-	sched_get_running_thread()->state = THREAD_TERMINATED;
+	struct thread *thrd = sched_get_running_thread();
+
+	mutex_acquire(&thrd->mother_proc->lock);
+
+	llist_node_delete(&thrd->mother_proc->threads, &thrd->p_link);
+	thrd->mother_proc->thread_count--;
+
+	mutex_release(&thrd->mother_proc->lock);
+
+	thrd->state = THREAD_TERMINATED;
 	sched_yield();
+}
+
+int syscall_thread_new(void *ctx, uintptr_t pc, uintptr_t sp) {
+	(void)ctx;
+
+	struct thread *thrd = thread_new_user_thread(
+		sched_get_running_thread()->mother_proc, pc, 0, sp, 0);
+
+	if (thrd == NULL) {
+		return -ENOMEM;
+	}
+
+	sched_enqueue_new_thread(thrd);
+	return 0;
 }
 
 void syscall_thread_exit(void *ctx) {
