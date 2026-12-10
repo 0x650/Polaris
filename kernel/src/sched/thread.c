@@ -169,3 +169,21 @@ void syscall_thread_exit(void *ctx) {
 	(void)ctx;
 	thread_exit();
 }
+
+int syscall_gettid(void *ctx) {
+	(void)ctx;
+	return (int)sched_get_running_thread()->tid;
+}
+
+int syscall_thread_pointer_set(void *ctx, void *ptr) {
+	(void)ctx;
+
+	if (!virt_is_pointer_in_user_range(ptr)) {
+		return -EFAULT;
+	}
+
+	sched_get_running_thread()->thread_pointer = ptr;
+	thread_update_thread_pointer();
+
+	return 0;
+}

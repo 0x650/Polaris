@@ -85,28 +85,44 @@ void sched_push_running_thread_to_wait_queue(struct wait_queue *queue) {
 }
 
 void sched_wake_up_wait_queue(struct wait_queue *queue) {
+	// Save the list locally incase if the thread we wake up goes and then
+	// destroys object embedding the wait queue.
+	// Turnstiles fix this or something.
+	llist_t to_wake = {0};
+
 	spinlock_acquire(&queue->lock);
-	if (queue->count == 0) {
-		spinlock_release(&queue->lock);
-		return;
-	}
-
-	LLIST_FOR_EACH_SAFE(queue->wait_queue, current, next) {
-		struct thread *thrd = CONTAINER_OF(current, struct thread, q_link);
+	while (queue->count > 0) {
+		llist_node_t *node = llist_pop_front(&queue->wait_queue);
 		queue->count--;
-		llist_node_delete(&queue->wait_queue, &thrd->q_link);
-
-		spinlock_acquire(&thrd->lock);
-		thrd->state = THREAD_READY;
-		spinlock_release(&thrd->lock);
-		sched_enqueue_thread(thrd);
+		llist_push_back(&to_wake, node);
 	}
 	spinlock_release(&queue->lock);
+
+	LLIST_FOR_EACH_SAFE(to_wake, current, next) {
+		struct thread *thrd = CONTAINER_OF(current, struct thread, q_link);
+		llist_node_delete(&to_wake, &thrd->q_link);
+
+		spinlock_acquire(&thrd->lock);
+		if (thrd->state == THREAD_TERMINATED) {
+			spinlock_release(&thrd->lock);
+			thread_destroy_context(thrd);
+			continue;
+		}
+		thrd->state = THREAD_READY;
+		spinlock_release(&thrd->lock);
+
+		sched_enqueue_thread(thrd);
+	}
 }
 
 void sched_wake_up_thread_in_wait_queue(struct wait_queue *queue,
 										struct thread *thrd) {
 	spinlock_acquire(&thrd->lock);
+	if (thrd->state == THREAD_TERMINATED) {
+		spinlock_release(&thrd->lock);
+		thread_destroy_context(thrd);
+		return;
+	}
 	thrd->state = THREAD_READY;
 	spinlock_release(&thrd->lock);
 
@@ -119,24 +135,30 @@ void sched_wake_up_thread_in_wait_queue(struct wait_queue *queue,
 }
 
 void sched_pop_thread_in_wait_queue(struct wait_queue *queue) {
-	spinlock_acquire(&queue->lock);
+	for (;;) {
+		spinlock_acquire(&queue->lock);
+		if (queue->count == 0) {
+			spinlock_release(&queue->lock);
+			return;
+		}
 
-	if (queue->count == 0) {
+		llist_node_t *node = llist_pop_front(&queue->wait_queue);
+		struct thread *thrd = CONTAINER_OF(node, struct thread, q_link);
+		queue->count--;
 		spinlock_release(&queue->lock);
+
+		spinlock_acquire(&thrd->lock);
+		if (thrd->state == THREAD_TERMINATED) {
+			spinlock_release(&thrd->lock);
+			thread_destroy_context(thrd);
+			continue;
+		}
+		thrd->state = THREAD_READY;
+		spinlock_release(&thrd->lock);
+
+		sched_enqueue_thread(thrd);
 		return;
 	}
-
-	llist_node_t *node = llist_pop_front(&queue->wait_queue);
-	struct thread *thrd = CONTAINER_OF(node, struct thread, q_link);
-
-	queue->count--;
-	spinlock_release(&queue->lock);
-
-	spinlock_acquire(&thrd->lock);
-	thrd->state = THREAD_READY;
-	spinlock_release(&thrd->lock);
-
-	sched_enqueue_thread(thrd);
 }
 
 void sched_yield(void) {

@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <klibc/mem.h>
 #include <mm/alloc.h>
+#include <sched/process.h>
 #include <stddef.h>
 #include <vfs/resource.h>
 #include <vfs/vfs.h>
@@ -23,7 +24,7 @@ static struct vfs_node *vfs_create_node_(const char *name,
 	}
 
 	memzero(node, sizeof(struct vfs_node));
-	
+
 	node->name = kmalloc(strlen(name) + 1, 'NVSF');
 	if (node->name == NULL) {
 		kfree(node, ' SFV');
@@ -198,6 +199,46 @@ int vfs_path_to_node(struct vfs_node *root_node, struct vfs_node *cwd_node,
 	return 0;
 }
 
+static int vfs_node_to_absolute_path(struct vfs_node *node, char *path,
+									 size_t length) {
+	if (node == NULL || path == NULL || length == 0) {
+		return -EINVAL;
+	}
+
+	if (node == vfs_root) {
+		if (length < 2) {
+			return -ERANGE;
+		}
+		path[0] = '/';
+		path[1] = '\0';
+		return 0;
+	}
+
+	size_t pos = length - 1;
+	path[pos] = '\0';
+
+	while (node != NULL && node != vfs_root) {
+		size_t name_len = strlen(node->name);
+
+		if (name_len + 1 > pos) {
+			return -ERANGE;
+		}
+
+		pos -= name_len;
+		memcpy(&path[pos], node->name, name_len);
+		path[--pos] = '/';
+
+		node = node->parent;
+	}
+
+	if (node != vfs_root) {
+		return -ENOENT;
+	}
+
+	memmove(path, &path[pos], length - pos);
+	return 0;
+}
+
 #define MAX_FILE_SYSTEMS 10
 static struct filesystem filesystems[MAX_FILE_SYSTEMS] = {0};
 static size_t filesystem_count = 0;
@@ -324,6 +365,7 @@ int vfs_open(struct vfs_node *root_node, struct vfs_node *cwd_node,
 		return -ENOMEM;
 	}
 
+	handle->node = node;
 	handle->res = node->res;
 	handle->position = 0;
 	handle->flags = flags & FILE_STATUS_FLAGS_MASK;
@@ -407,9 +449,18 @@ ssize_t vfs_write(struct resource_handle *handle, const void *buffer,
 	return n;
 }
 
-int vfs_seek(struct resource_handle *handle, off_t offset, int whence) {
+ssize_t vfs_seek(struct resource_handle *handle, off_t offset, int whence) {
 	if (handle == NULL || handle->res == NULL) {
 		return -EBADF;
+	}
+
+	switch (handle->res->stat.st_mode & S_IFMT) {
+		case S_IFCHR:
+		case S_IFIFO:
+		case S_IFSOCK:
+			return -ESPIPE;
+		default:
+			break;
 	}
 
 	off_t new_pos = handle->position;
@@ -434,5 +485,214 @@ int vfs_seek(struct resource_handle *handle, off_t offset, int whence) {
 
 	handle->position = new_pos;
 
-	return 0;
+	return new_pos;
+}
+
+struct resource_handle *vfs_clone_handle(struct resource_handle *src) {
+	if (src == NULL) {
+		return NULL;
+	}
+
+	struct resource_handle *dst =
+		kmalloc(sizeof(struct resource_handle), 'HSRV');
+	if (dst == NULL) {
+		return NULL;
+	}
+
+	memcpy(dst, src, sizeof(struct resource_handle));
+	resource_ref(dst->res);
+
+	return dst;
+}
+
+struct resource_handle *vfs_open_resource(struct resource *res, int flags) {
+	if (res == NULL) {
+		return NULL;
+	}
+
+	struct resource_handle *handle =
+		kmalloc(sizeof(struct resource_handle), 'HSRV');
+
+	if (handle == NULL) {
+		return NULL;
+	}
+
+	handle->node = NULL;
+	handle->res = res;
+	handle->position = 0;
+	handle->flags = flags & FILE_STATUS_FLAGS_MASK;
+	resource_ref(handle->res);
+
+	return handle;
+}
+
+static int vfs_get_fd_for_process(struct process *proc) {
+	if (proc == NULL) {
+		return -EBADF;
+	}
+
+	for (int i = 0; i < MAX_RESOURCE_HANDLES; i++) {
+		if (proc->res_handles[i] == NULL) {
+			return i;
+		}
+	}
+
+	return -EMFILE;
+}
+
+static struct resource_handle *vfs_get_handle_for_fd(struct process *proc,
+													 int fd) {
+	if (proc == NULL) {
+		return NULL;
+	}
+
+	if (fd < 0 || fd >= MAX_RESOURCE_HANDLES) {
+		return NULL;
+	}
+
+	mutex_acquire(&proc->lock);
+	struct resource_handle *handle = proc->res_handles[fd];
+	mutex_release(&proc->lock);
+
+	return handle;
+}
+
+int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
+				   mode_t mode) {
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (!virt_validate_pointer(running_proc->addr_space, pathname, PAGE_SIZE)) {
+		return -EFAULT;
+	}
+
+	struct vfs_node *root = running_proc->root_node;
+	struct vfs_node *base = NULL;
+
+	if (pathname[0] == '/') {
+		base = root;
+	} else if (dir_fd == AT_FDCWD) {
+		base = running_proc->cwd_node;
+	} else {
+		struct resource_handle *dir_handle =
+			vfs_get_handle_for_fd(running_proc, dir_fd);
+
+		if (dir_handle == NULL) {
+			return -EBADF;
+		}
+
+		if (!S_ISDIR(dir_handle->res->stat.st_mode)) {
+			return -ENOTDIR;
+		}
+
+		base = dir_handle->node;
+	}
+
+	if (base == NULL) {
+		return -ENOENT;
+	}
+
+	if ((flags & O_CREAT) != 0) {
+		if ((flags & O_DIRECTORY) != 0) {
+			return -EINVAL;
+		}
+		// strip off special bits so the caller can't do any funny business
+		mode = (mode & 07777) | S_IFREG;
+	}
+
+	struct resource_handle *handle = NULL;
+	int ret = vfs_open(root, base, pathname, flags, mode, &handle);
+	if (ret < 0) {
+		return ret;
+	}
+
+	mutex_acquire(&running_proc->lock);
+
+	ret = vfs_get_fd_for_process(running_proc);
+	if (ret < 0) {
+		mutex_release(&running_proc->lock);
+		vfs_close(handle);
+		return ret;
+	}
+
+	running_proc->res_handles[ret] = handle;
+
+	mutex_release(&running_proc->lock);
+
+	return ret;
+}
+
+ssize_t syscall_read(void *ctx, int fd, void *buffer, size_t count) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (!virt_validate_pointer(running_proc->addr_space, buffer, count)) {
+		return -EFAULT;
+	}
+
+	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, fd);
+
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	return vfs_read(handle, buffer, count);
+}
+
+ssize_t syscall_write(void *ctx, int fd, const void *buffer, size_t count) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (!virt_validate_pointer(running_proc->addr_space, buffer, count)) {
+		return -EFAULT;
+	}
+
+	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, fd);
+
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	return vfs_write(handle, buffer, count);
+}
+
+ssize_t syscall_seek(void *ctx, int fd, off_t offset, int whence) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, fd);
+
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	return vfs_seek(handle, offset, whence);
+}
+
+int syscall_close(void *ctx, int fd) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (fd < 0 || fd >= MAX_RESOURCE_HANDLES) {
+		return -EBADF;
+	}
+
+	mutex_acquire(&running_proc->lock);
+	struct resource_handle *handle = running_proc->res_handles[fd];
+	running_proc->res_handles[fd] = NULL;
+	mutex_release(&running_proc->lock);
+
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	return vfs_close(handle);
 }

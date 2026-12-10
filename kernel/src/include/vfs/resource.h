@@ -60,6 +60,7 @@ struct resource {
 
 struct resource_handle {
 	struct resource *res;
+	struct vfs_node *node;
 	off_t position;
 	int flags;
 };

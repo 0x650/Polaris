@@ -1,3 +1,4 @@
+#include <asm/asm.h>
 #include <debug/debug.h>
 #include <errno.h>
 #include <klibc/mem.h>
@@ -34,6 +35,9 @@ process_new_given_address_space(char *name, struct process *parent_proc,
 	proc->state = PROCESS_READY;
 
 	proc->addr_space = addr_space;
+
+	proc->root_node = vfs_root;
+	proc->cwd_node = vfs_root;
 
 	mutex_acquire(&process_list_lock);
 	llist_push_back(&process_list, &proc->p_links);
@@ -76,13 +80,18 @@ void process_terminate(struct process *proc) {
 
 	struct process *parent = proc->parent_proc;
 
+	if (terminating_self) {
+		cli();
+		virt_load_directory(kernel_address_space.directory_base);
+	}
 	event_trigger(&proc->termination_event);
-	if (proc->parent_proc != NULL) {
+	if (parent != NULL) {
 		event_trigger(&parent->child_termination_event);
 	}
-
 	if (terminating_self) {
-		thread_exit();
+		sched_get_running_thread()->state = THREAD_TERMINATED;
+		sti();
+		sched_yield();
 	}
 }
 
@@ -103,11 +112,21 @@ void process_destroy(struct process *proc) {
 	if (proc->child_proc_count > 0 && init_process != NULL) {
 		mutex_acquire(&init_process->lock);
 		LLIST_FOR_EACH_SAFE(proc->child_procs, current, next) {
+			struct process *child =
+				CONTAINER_OF(current, struct process, c_links);
 			llist_node_delete(&proc->child_procs, current);
 			llist_push_back(&init_process->child_procs, current);
 			init_process->child_proc_count++;
+			child->parent_proc = init_process;
 		}
 		mutex_release(&init_process->lock);
+	}
+
+	for (size_t i = 0; i < MAX_RESOURCE_HANDLES; i++) {
+		struct resource_handle *handle = proc->res_handles[i];
+		if (handle != NULL) {
+			vfs_close(handle);
+		}
 	}
 
 	virt_destroy_address_space(proc->addr_space);
@@ -168,6 +187,21 @@ int syscall_fork(registers_t *regs) {
 	if (forked_process == NULL) {
 		virt_destroy_address_space(forked_address_space);
 		return -ENOMEM;
+	}
+
+	forked_process->cwd_node = running_proc->cwd_node;
+	forked_process->root_node = running_proc->root_node;
+
+	for (size_t i = 0; i < MAX_RESOURCE_HANDLES; i++) {
+		struct resource_handle *handle = running_proc->res_handles[i];
+		if (handle != NULL) {
+			struct resource_handle *clone = vfs_clone_handle(handle);
+			if (clone == NULL) {
+				process_destroy(forked_process);
+				return -ENOMEM;
+			}
+			forked_process->res_handles[i] = clone;
+		}
 	}
 
 	struct thread *forked_thread =
@@ -254,4 +288,39 @@ int syscall_waitpid(void *ctx, int pid, int *status, int options) {
 	*status = child_process->exit_status;
 	process_destroy(child_process);
 	return ret;
+}
+
+int syscall_exec(void *ctx, char **argv, char **envp) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	struct address_space *old_address_space = running_proc->addr_space;
+
+	struct address_space *new_address_space = virt_new_address_space();
+	if (new_address_space == NULL) {
+		return -ENOMEM;
+	}
+
+	running_proc->addr_space = new_address_space;
+	virt_load_directory(running_proc->addr_space->directory_base);
+
+	virt_destroy_address_space(old_address_space);
+
+	return -ENOSYS;
+}
+
+int syscall_getpid(void *ctx) {
+	(void)ctx;
+
+	return (int)sched_get_running_thread()->mother_proc->pid;
+}
+
+int syscall_getppid(void *ctx) {
+	(void)ctx;
+
+	return (int)(sched_get_running_thread()->mother_proc->parent_proc != NULL
+					 ? sched_get_running_thread()->mother_proc->parent_proc->pid
+					 : 0);
 }

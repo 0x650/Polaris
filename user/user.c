@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <stddef.h>
+#include "types.h"
 
 uint64_t syscall0(uint64_t syscall_number);
 uint64_t syscall1(uint64_t syscall_number, uint64_t args0);
@@ -72,67 +73,115 @@ char *strcat(char *restrict dest, const char *restrict src) {
 	return dest;
 }
 
+enum SYSCALL_NUMBERS {
+	SYSCALL_DEBUG = 0,
+	SYSCALL_EXIT,
+	SYSCALL_THREAD_EXIT,
+	SYSCALL_FORK,
+	SYSCALL_THREAD_NEW,
+	SYSCALL_WAITPID,
+	SYSCALL_EXEC,
+	SYSCALL_THREAD_POINTER_SET,
+	SYSCALL_GETPID,
+	SYSCALL_GETPPID,
+	SYSCALL_GETTID,
+	SYSCALL_OPENAT,
+	SYSCALL_READ,
+	SYSCALL_WRITE,
+	SYSCALL_SEEK,
+	SYSCALL_CLOSE
+};
 
 void puts(const char *string) {
-    syscall1(0, (uintptr_t)string);
+    syscall1(SYSCALL_DEBUG, (uintptr_t)string);
 }
 
 void exit(int status) {
-	syscall1(1, status);
+	syscall1(SYSCALL_EXIT, status);
 }
 
 void thread_exit(void) {
-	syscall0(2);
+	syscall0(SYSCALL_THREAD_EXIT);
 }
 
 int fork(void) {
-	return syscall0(3);
+	return syscall0(SYSCALL_FORK);
 }
 
 int thread_new(uintptr_t pc, uintptr_t sp) {
-	return syscall2(4, pc, sp);
+	return syscall2(SYSCALL_THREAD_NEW, pc, sp);
 }
 
 int waitpid(int pid, int *status, int options) {
-	return syscall3(5, pid, (uintptr_t)status, options);
+	return syscall3(SYSCALL_WAITPID, pid, (uintptr_t)status, options);
 }
 
-char stack[4096] = {0};
+int openat(int dirfd, const char *path, int flags, mode_t mode) {
+	return syscall4(SYSCALL_OPENAT, dirfd, (uintptr_t)path, flags, mode);
+}
 
-void thread_test(void) {
-	puts("Hello I am a cool thread\r\n");
-	thread_exit();
+ssize_t read(int fd, void *buffer, size_t length) {
+	return syscall3(SYSCALL_READ, fd, (uintptr_t)buffer, length);
+}
+
+ssize_t write(int fd, const void *buffer, size_t length) {
+	return syscall3(SYSCALL_WRITE, fd, (uintptr_t)buffer, length);
+}
+
+ssize_t seek(int fd, off_t offset, int whence) {
+	return syscall3(SYSCALL_SEEK, fd, offset, whence);
+}
+
+int close(int fd) {
+	return syscall1(SYSCALL_CLOSE, fd);
 }
 
 void _start(void) {
     puts("Hello from userspace!\r\n");
 
-	int status = 0;
-	char buffer[128] = {0};
-
-	thread_new((uintptr_t)thread_test, (uintptr_t)&stack[4095]);
-
-	int pid = fork();
-
-	if (pid == 0) {
-		puts("Hello I am the child process!\r\n");
-		exit(650);
+	int fd = openat(AT_FDCWD, "/root/hi.txt", O_RDWR, 0);
+	if (fd < 0) {
+		puts("Failed to open file\r\n");
 	}
-
-	else if (pid < 0) {
-		char *t = strcpy(buffer, "Failed to fork: ");
-		ltoa(pid, t, 10);
-		puts(buffer);
-	}
-
 	else {
-		puts("Going to wait on child now\r\n");
-		int ret = waitpid(pid, &status, 0);
-		char *t = strcpy(buffer, "Child exited with: ");
-		ltoa(status, t, 10);
-		puts(buffer);
-		puts("\r\n");
+		int pid = fork();
+		if (pid == 0) {
+			puts("[child] Hello I am the child process!\r\n");
+			char buffer[256] = {0};
+			puts("[child] Reading the file\r\n");
+			int ret = read(fd, buffer, sizeof(buffer));
+			if (ret < 0) {
+				puts("[child] Failed to read file\r\n");
+			}
+			else {
+				buffer[ret] = '\0';
+				puts(buffer);
+			}
+			puts("[child] Appending data to the file\r\n");
+			seek(fd, -1, SEEK_CUR);
+			char data[] = " This was written by the forked child process!\r\n";
+			ret = write(fd, data, sizeof(data));
+			if (ret < 0) {
+				puts("Failed to write to file\r\n");
+			}
+			puts("[child] bye bye!\r\n");
+			exit(0);
+		}
+		int status = 0;
+		waitpid(pid, &status, 0);
+		puts("Hello I am the parent process!\r\n");
+		char buffer[256] = {0};
+		puts("Reading the file\r\n");
+		int ret = read(fd, buffer, sizeof(buffer));
+		if (ret < 0) {
+			puts("Failed to read file\r\n");
+		}
+		else {
+			buffer[ret] = '\0';
+			puts(buffer);
+		}
 	}
+	close(fd);
 
     for (;;);
 }

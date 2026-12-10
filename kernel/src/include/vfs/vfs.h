@@ -37,6 +37,8 @@ struct filesystem {
 	int (*mount)(struct vfs_node *, const char *, struct vfs_node **);
 };
 
+extern struct vfs_node *vfs_root;
+
 struct vfs_node *vfs_create_node(const char *name, struct vfs_node *parent);
 void vfs_destroy_node(struct vfs_node *node);
 void vfs_dump_node(struct vfs_node *node);
@@ -54,6 +56,16 @@ int vfs_close(struct resource_handle *handle);
 ssize_t vfs_read(struct resource_handle *handle, void *buffer, size_t length);
 ssize_t vfs_write(struct resource_handle *handle, const void *buffer,
 				  size_t length);
-int vfs_seek(struct resource_handle *handle, off_t offset, int whence);
+ssize_t vfs_seek(struct resource_handle *handle, off_t offset, int whence);
+
+struct resource_handle *vfs_clone_handle(struct resource_handle *src);
+struct resource_handle *vfs_open_resource(struct resource *res, int flags);
+
+int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
+				   mode_t mode);
+ssize_t syscall_read(void *ctx, int fd, void *buffer, size_t count);
+ssize_t syscall_write(void *ctx, int fd, const void *buffer, size_t count);
+ssize_t syscall_seek(void *ctx, int fd, off_t offset, int whence);
+int syscall_close(void *ctx, int fd);
 
 #endif

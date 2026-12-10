@@ -15,7 +15,17 @@ struct syscall_entry syscall_table[] = {
 	SYSCALL(syscall_thread_exit),
 	SYSCALL(syscall_fork),
 	SYSCALL(syscall_thread_new),
-	SYSCALL(syscall_waitpid)
+	SYSCALL(syscall_waitpid),
+	SYSCALL(syscall_exec),
+	SYSCALL(syscall_thread_pointer_set),
+	SYSCALL(syscall_getpid),
+	SYSCALL(syscall_getppid),
+	SYSCALL(syscall_gettid),
+	SYSCALL(syscall_openat),
+	SYSCALL(syscall_read),
+	SYSCALL(syscall_write),
+	SYSCALL(syscall_seek),
+	SYSCALL(syscall_close),
 };
 // clang-format on
 
@@ -42,7 +52,7 @@ void syscall_handler(registers_t *regs) {
 				   regs->r9);
 
 #ifdef SYSCALL_TRACE
-	kprintf("%s (%d, %d) made syscall %s which returned %zu\r\n",
+	kprintf("%s (%d, %d) made syscall %s which returned %d\r\n",
 			sched_get_running_thread()->mother_proc->name,
 			sched_get_running_thread()->mother_proc->pid,
 			sched_get_running_thread()->tid, entry.name, regs->rax);

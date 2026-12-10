@@ -84,3 +84,4 @@ bool virt_validate_pointer(struct address_space *addr_space, void *ptr,
 	return (uintptr_t)ptr >= range->base &&
 		   (uintptr_t)ptr <= range->base + range->length;
 }
+

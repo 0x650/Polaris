@@ -5,6 +5,7 @@
 #include <mm/virt.h>
 #include <sched/event.h>
 #include <sched/thread.h>
+#include <vfs/vfs.h>
 
 enum process_state {
 	PROCESS_READY,
@@ -12,6 +13,8 @@ enum process_state {
 	PROCESS_ZOMBIE,
 	PROCESS_TERMINATED
 };
+
+#define MAX_RESOURCE_HANDLES 256
 
 struct process {
 	struct mutex lock;
@@ -36,6 +39,10 @@ struct process {
 	struct event termination_event;
 	struct event child_termination_event;
 
+	struct vfs_node *root_node;
+	struct vfs_node *cwd_node;
+	struct resource_handle *res_handles[MAX_RESOURCE_HANDLES];
+
 	llist_node_t p_links;
 	llist_node_t c_links;
 };
@@ -58,5 +65,8 @@ struct process *process_get_child_process_by_pid(struct process *proc,
 int syscall_fork(registers_t *regs);
 void syscall_exit(void *ctx, int status);
 int syscall_waitpid(void *ctx, int pid, int *status, int options);
+int syscall_exec(void *ctx, char **argv, char **envp);
+int syscall_getpid(void *ctx);
+int syscall_getppid(void *ctx);
 
 #endif

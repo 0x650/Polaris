@@ -33,6 +33,8 @@ struct thread {
 
 	struct process *mother_proc;
 
+	void *thread_pointer;
+
 	llist_node_t q_link;
 	llist_node_t p_link;
 };
@@ -52,8 +54,11 @@ void thread_setup_context(registers_t *regs, bool user, uintptr_t stack_base,
 void thread_destroy_context(struct thread *thrd);
 
 void thread_exit(void);
+void thread_update_thread_pointer(void);
 
 int syscall_thread_new(void *ctx, uintptr_t pc, uintptr_t sp);
 void syscall_thread_exit(void *ctx);
+int syscall_gettid(void *ctx);
+int syscall_thread_pointer_set(void *ctx, void *ptr);
 
 #endif

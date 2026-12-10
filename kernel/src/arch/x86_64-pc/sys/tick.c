@@ -8,7 +8,14 @@
 #include <sys/prcb.h>
 #include <x86.h>
 
+extern bool sched_running;
+
 void timer_tick_handler(registers_t *r) {
+	if (!__atomic_load_n(&sched_running, __ATOMIC_RELAXED)) {
+		apic_eoi();
+		return;
+	}
+
 	struct prcb *current_processor = prcb_query_current_processor();
 	struct thread *running_thread = sched_get_running_thread();
 
@@ -64,6 +71,8 @@ void timer_tick_handler(registers_t *r) {
 	current_processor->kernel_stack =
 		running_thread->kernel_stack_base + PROCESSOR_STACK_SIZE;
 
+	wrmsr(MSR_FS_BASE, (uint64_t)running_thread->thread_pointer);
+
 	*r = running_thread->registers;
 
 	apic_eoi();
@@ -79,4 +88,8 @@ void thread_setup_context(registers_t *regs, bool user, uintptr_t stack_base,
 	regs->ss = user ? GDT_USER_DATA : GDT_KERNEL_DATA;
 
 	regs->rflags = 0x202;
+}
+
+void thread_update_thread_pointer(void) {
+	wrmsr(MSR_FS_BASE, (uint64_t)sched_get_running_thread()->thread_pointer);
 }
