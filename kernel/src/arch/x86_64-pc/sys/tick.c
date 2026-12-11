@@ -2,6 +2,7 @@
 #include <sched/process.h>
 #include <sched/sched.h>
 #include <sched/thread.h>
+#include <sched/timer.h>
 #include <sys/apic.h>
 #include <sys/gdt.h>
 #include <sys/isr.h>
@@ -19,6 +20,8 @@ void timer_tick_handler(registers_t *r) {
 	struct prcb *current_processor = prcb_query_current_processor();
 	struct thread *running_thread = sched_get_running_thread();
 
+	timer_process_queue();
+
 	if (running_thread != NULL) {
 		running_thread->registers = *r;
 
@@ -35,6 +38,7 @@ void timer_tick_handler(registers_t *r) {
 				thread_destroy_context(running_thread);
 				running_thread = NULL;
 				break;
+			case THREAD_SLEEPING:
 			case THREAD_WAITING:
 			case THREAD_IDLE:
 				break;

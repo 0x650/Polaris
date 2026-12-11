@@ -30,6 +30,8 @@ struct prcb {
 	struct thread *idle_thread;
 	struct thread *running_thread;
 	struct run_queue thread_queue;
+
+	llist_t timer_queue;
 };
 
 size_t prcb_query_processor_count(void);

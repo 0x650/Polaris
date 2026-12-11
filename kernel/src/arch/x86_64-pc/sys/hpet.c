@@ -1,6 +1,7 @@
 #include <asm/asm.h>
 #include <debug/debug.h>
 #include <mm/virt.h>
+#include <sched/timer.h>
 #include <sys/hpet.h>
 
 static struct hpet_table *hpet_table = NULL;

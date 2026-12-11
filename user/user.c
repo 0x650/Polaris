@@ -1,6 +1,10 @@
 #include <stdint.h>
 #include <stddef.h>
+#include <stdatomic.h>
+#include <stddef.h>
 #include "types.h"
+
+typedef atomic_int mutex_t;
 
 uint64_t syscall0(uint64_t syscall_number);
 uint64_t syscall1(uint64_t syscall_number, uint64_t args0);
@@ -89,7 +93,10 @@ enum SYSCALL_NUMBERS {
 	SYSCALL_READ,
 	SYSCALL_WRITE,
 	SYSCALL_SEEK,
-	SYSCALL_CLOSE
+	SYSCALL_CLOSE,
+	SYSCALL_SLEEP,
+	SYSCALL_FUTEX_WAIT,
+	SYSCALL_FUTEX_WAKE,
 };
 
 void puts(const char *string) {
@@ -136,8 +143,55 @@ int close(int fd) {
 	return syscall1(SYSCALL_CLOSE, fd);
 }
 
+int sleep(struct timespec *request, struct timespec *remaining) {
+	return syscall2(SYSCALL_SLEEP, (uintptr_t)request, (uintptr_t)remaining);
+}
+
+int futex_wait(void *ptr, int val, struct timespec *timeout) {
+	return syscall3(SYSCALL_FUTEX_WAIT, (uintptr_t)ptr, val, (uintptr_t)timeout);
+}
+
+int futex_wake(void *ptr) {
+	return syscall1(SYSCALL_FUTEX_WAKE, (uintptr_t)ptr);
+}
+
+void mutex_lock(mutex_t *m) {
+	while (atomic_exchange(m, 1) == 1) {
+		futex_wait(m, 1, NULL);
+	}
+}
+
+void mutex_unlock(mutex_t *m) {
+	atomic_store(m, 0);
+	futex_wake(m);
+}
+
+char stack1[4096] = {0};
+char stack2[4096] = {0};
+
+mutex_t funny_mutex = 0;
+
+void thread2(void) {
+	mutex_lock(&funny_mutex);
+	puts("[t2] Hello I am thread 2\r\n");
+	mutex_unlock(&funny_mutex);
+	thread_exit();
+}
+
+void thread1(void) {
+	puts("[t1] Hello I am thread 1\r\n");
+	mutex_lock(&funny_mutex);
+	thread_new((uintptr_t)thread2, (uintptr_t)&stack2[sizeof(stack2)]);
+	struct timespec ts = {.tv_sec = 1, .tv_nsec = 0};
+	sleep(&ts, NULL);
+	mutex_unlock(&funny_mutex);
+	thread_exit();
+}
+
 void _start(void) {
     puts("Hello from userspace!\r\n");
+
+	thread_new((uintptr_t)thread1, (uintptr_t)&stack1[sizeof(stack1)]);
 
 	int fd = openat(AT_FDCWD, "/root/hi.txt", O_RDWR, 0);
 	if (fd < 0) {

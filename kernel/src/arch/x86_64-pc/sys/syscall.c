@@ -1,8 +1,10 @@
 #include <debug/debug.h>
 #include <errno.h>
+#include <sched/futex.h>
 #include <sched/process.h>
 #include <sched/sched.h>
 #include <sched/thread.h>
+#include <sched/timer.h>
 #include <sys/isr.h>
 #include <sys/syscall.h>
 
@@ -26,6 +28,9 @@ struct syscall_entry syscall_table[] = {
 	SYSCALL(syscall_write),
 	SYSCALL(syscall_seek),
 	SYSCALL(syscall_close),
+	SYSCALL(syscall_sleep),
+	SYSCALL(syscall_futex_wait),
+	SYSCALL(syscall_futex_wake),
 };
 // clang-format on
 
