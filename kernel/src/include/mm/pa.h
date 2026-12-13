@@ -34,7 +34,7 @@ bool pa_add_page_for_index(struct page_array *pa, size_t index,
 						   struct page *page);
 void pa_remove_page_at_index(struct page_array *pa, size_t index);
 
-void pa_destroy(struct page_array *pa);
+void pa_destroy(struct page_array *pa, bool free_pages);
 
 void *pa_map_in_hyperspace(struct page_array *pa);
 void pa_unmap_hyperspace(struct page_array *pa, uintptr_t base);

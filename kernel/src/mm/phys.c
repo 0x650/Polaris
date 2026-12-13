@@ -1,3 +1,4 @@
+#include <debug/debug.h>
 #include <klibc/mem.h>
 #include <mm/phys.h>
 #include <mm/virt.h>
@@ -105,7 +106,7 @@ void phys_free(uint64_t phys) {
 	struct page *p = &phys_pfn_database[phys >> PAGE_SHIFT];
 
 	if (p->usage == PAGE_USAGE_FREE || p->usage == PAGE_USAGE_ZEROED) {
-		return;
+		PANIC("Freeing a freed page? %p", phys);
 	}
 
 	p->reference_count--;

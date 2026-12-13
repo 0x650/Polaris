@@ -17,6 +17,9 @@ struct page *anon_get_page_for_index(struct anon_backing *anon, size_t index);
 
 struct anon_backing *anon_clone(struct anon_backing *src);
 struct page *anon_cow_page(struct anon_backing *anon, size_t index);
+struct page *anon_lookup_page(struct anon_backing *anon, size_t index);
+struct page *anon_cow_from_page(struct anon_backing *anon, size_t index,
+								struct page *page, size_t length);
 
 void anon_ref(struct anon_backing *anon);
 void anon_unref(struct anon_backing *anon);

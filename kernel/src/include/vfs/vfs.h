@@ -4,6 +4,7 @@
 #include <dirent.h>
 #include <klibc/llist.h>
 #include <locks/mutex.h>
+#include <sched/process.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/stat.h>
@@ -60,6 +61,8 @@ ssize_t vfs_seek(struct resource_handle *handle, off_t offset, int whence);
 
 struct resource_handle *vfs_clone_handle(struct resource_handle *src);
 struct resource_handle *vfs_open_resource(struct resource *res, int flags);
+
+struct resource_handle *vfs_get_handle_for_fd(struct process *proc, int fd);
 
 int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 				   mode_t mode);

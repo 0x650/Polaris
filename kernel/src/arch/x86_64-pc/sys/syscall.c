@@ -1,5 +1,6 @@
 #include <debug/debug.h>
 #include <errno.h>
+#include <mm/mmap.h>
 #include <sched/futex.h>
 #include <sched/process.h>
 #include <sched/sched.h>
@@ -31,6 +32,9 @@ struct syscall_entry syscall_table[] = {
 	SYSCALL(syscall_sleep),
 	SYSCALL(syscall_futex_wait),
 	SYSCALL(syscall_futex_wake),
+	SYSCALL(syscall_mmap),
+	SYSCALL(syscall_munmap),
+	SYSCALL(syscall_mprotect),
 };
 // clang-format on
 

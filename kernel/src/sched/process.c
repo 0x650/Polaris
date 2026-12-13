@@ -290,6 +290,7 @@ int syscall_waitpid(void *ctx, int pid, int *status, int options) {
 	return ret;
 }
 
+// Not ready yet
 int syscall_exec(void *ctx, char **argv, char **envp) {
 	(void)ctx;
 

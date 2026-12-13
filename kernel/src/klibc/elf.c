@@ -182,9 +182,10 @@ int elf_load_user_binary(struct address_space *address_space,
 				size_t page_count =
 					DIV_ROUNDUP(phdr.p_memsz + misalign, PAGE_SIZE);
 
-				if ((ret = mmap_map_anon_range(
-						 address_space, phdr.p_vaddr + load_base,
-						 page_count << PAGE_SHIFT, prot, true)) < 0) {
+				if ((ret = mmap_map_anon_range(address_space,
+											   phdr.p_vaddr + load_base,
+											   page_count << PAGE_SHIFT, prot,
+											   MAP_PRIVATE, true)) < 0) {
 					goto fail;
 				}
 

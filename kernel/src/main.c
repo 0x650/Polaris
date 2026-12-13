@@ -118,7 +118,7 @@ void kernel_main(struct handover *handover) {
 
 	ret = mmap_map_anon_range(init_address_space, VIRT_USER_STACK_ADDRESS,
 							  VIRT_USER_STACK_SIZE, PROT_WRITE | PROT_READ,
-							  false);
+							  MAP_PRIVATE, false);
 	if (ret < 0) {
 		PANIC("Failed to map stack for init thread");
 	}

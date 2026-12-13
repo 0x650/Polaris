@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdatomic.h>
 #include <stddef.h>
+#include <sys/mman.h>
 #include "types.h"
 
 typedef atomic_int mutex_t;
@@ -20,6 +21,8 @@ uint64_t syscall5(uint64_t syscall_number, uint64_t args0,
 uint64_t syscall6(uint64_t syscall_number, uint64_t args0,
 						uint64_t args1, uint64_t args2, uint64_t args3,
 						uint64_t args4, uint64_t args5);
+
+extern void dbgbrk(uint64_t value);
 
 char *ltoa(int64_t value, char *str, int base) {
 	char *rc;
@@ -55,6 +58,36 @@ char *ltoa(int64_t value, char *str, int base) {
 	}
 	return rc;
 }
+
+char *ultoa(uint64_t value, char *str, int base) {
+	char *rc;
+	char *ptr;
+	char *low;
+	// Check for supported base.
+	if (base < 2 || base > 36) {
+		*str = '\0';
+		return str;
+	}
+	rc = ptr = str;
+	// Remember where the numbers start.
+	low = ptr;
+	// The actual conversion.
+	do {
+		*ptr++ = "0123456789abcdefghijklmnop"
+		"qrstuvwxyz"[value % base];
+		value /= base;
+	} while (value);
+	// Terminating the string.
+	*ptr-- = '\0';
+	// Invert the numbers.
+	while (low < ptr) {
+		char tmp = *low;
+		*low++ = *ptr;
+		*ptr-- = tmp;
+	}
+	return rc;
+}
+
 
 size_t strlen(const char *s) {
 	const char *a = s;
@@ -97,6 +130,9 @@ enum SYSCALL_NUMBERS {
 	SYSCALL_SLEEP,
 	SYSCALL_FUTEX_WAIT,
 	SYSCALL_FUTEX_WAKE,
+	SYSCALL_MMAP,
+	SYSCALL_MUNMAP,
+	SYSCALL_MPROTECT
 };
 
 void puts(const char *string) {
@@ -155,6 +191,18 @@ int futex_wake(void *ptr) {
 	return syscall1(SYSCALL_FUTEX_WAKE, (uintptr_t)ptr);
 }
 
+void *mmap(void *addr, size_t length, int protections, int flags, int fd, off_t offset) {
+	return (void *)syscall6(SYSCALL_MMAP, (uintptr_t)addr, length, protections, flags, fd, offset);
+}
+
+int munmap(void *addr, size_t length) {
+	return syscall2(SYSCALL_MUNMAP, (uintptr_t)addr, length);
+}
+
+int mprotect(void *addr, size_t length, int protections) {
+	return syscall3(SYSCALL_MPROTECT, (uintptr_t)addr, length, protections);
+}
+
 void mutex_lock(mutex_t *m) {
 	while (atomic_exchange(m, 1) == 1) {
 		futex_wait(m, 1, NULL);
@@ -165,9 +213,6 @@ void mutex_unlock(mutex_t *m) {
 	atomic_store(m, 0);
 	futex_wake(m);
 }
-
-char stack1[4096] = {0};
-char stack2[4096] = {0};
 
 mutex_t funny_mutex = 0;
 
@@ -181,7 +226,8 @@ void thread2(void) {
 void thread1(void) {
 	puts("[t1] Hello I am thread 1\r\n");
 	mutex_lock(&funny_mutex);
-	thread_new((uintptr_t)thread2, (uintptr_t)&stack2[sizeof(stack2)]);
+	void *stack2 = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	thread_new((uintptr_t)thread2, (uintptr_t)stack2 + 4096);
 	struct timespec ts = {.tv_sec = 1, .tv_nsec = 0};
 	sleep(&ts, NULL);
 	mutex_unlock(&funny_mutex);
@@ -191,7 +237,9 @@ void thread1(void) {
 void _start(void) {
     puts("Hello from userspace!\r\n");
 
-	thread_new((uintptr_t)thread1, (uintptr_t)&stack1[sizeof(stack1)]);
+	void *stack1 = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+
+	thread_new((uintptr_t)thread1, (uintptr_t)stack1 + 4096);
 
 	int fd = openat(AT_FDCWD, "/root/hi.txt", O_RDWR, 0);
 	if (fd < 0) {
@@ -219,6 +267,25 @@ void _start(void) {
 				puts("Failed to write to file\r\n");
 			}
 			puts("[child] bye bye!\r\n");
+			close(fd);
+
+			fd = openat(AT_FDCWD, "funny.txt", O_RDWR | O_CREAT, 0);
+			void *mapped_file = mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, 0);
+			if ((ssize_t)mapped_file < -1) {
+				puts("Failed to map file\r\n");
+				exit(-1);
+			}
+
+			seek(fd, 4095, SEEK_SET);
+			write(fd, "", 1);
+
+			mprotect(mapped_file, 4096, PROT_READ | PROT_WRITE);
+
+			char new_data[] = "This is a new file mmaped and written to by the child process\r\n";
+			strcpy(mapped_file, new_data);
+
+			close(fd);
+
 			exit(0);
 		}
 		int status = 0;
@@ -236,6 +303,22 @@ void _start(void) {
 		}
 	}
 	close(fd);
+
+	puts("Reading the new file now\r\n");
+	fd = openat(AT_FDCWD, "funny.txt", O_RDONLY, 0);
+	if (fd < 0) {
+		puts("Failed to open file\r\n");
+	}
+	else {
+		void *mapped_file = mmap(NULL, 4096, PROT_READ, MAP_SHARED, fd, 0);
+		if ((ssize_t)mapped_file < -1) {
+			puts("Failed to map file\r\n");
+		}
+		else {
+			puts(mapped_file);
+			munmap(mapped_file, 4096);
+		}
+	}
 
     for (;;);
 }

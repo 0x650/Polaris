@@ -29,6 +29,7 @@ struct resource_ops {
 	int (*ioctl)(struct resource *, uint64_t, uintptr_t);
 	int (*truncate)(struct resource *, off_t);
 
+	struct page *(*get_page)(struct resource *res, int flags, size_t page_idx);
 	int (*read_page)(struct resource *res, struct page *page, size_t page_idx);
 	int (*write_page)(struct resource *res, struct page *page, size_t page_idx);
 };

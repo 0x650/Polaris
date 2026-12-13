@@ -26,7 +26,7 @@ struct anon_backing *anon_new(size_t length) {
 }
 
 static void anon_destroy(struct anon_backing *anon) {
-	pa_destroy(anon->pages);
+	pa_destroy(anon->pages, true);
 	kfree(anon, 'NONA');
 }
 
@@ -140,6 +140,59 @@ struct page *anon_cow_page(struct anon_backing *anon, size_t index) {
 	struct page *new_page = phys_addr_to_page(new_phys);
 	page_node->page = new_page;
 	phys_free(old_phys);
+
+	mutex_release(&anon->lock);
+	return new_page;
+}
+
+struct page *anon_lookup_page(struct anon_backing *anon, size_t index) {
+	if (anon == NULL || index >= anon->length) {
+		return NULL;
+	}
+
+	mutex_acquire(&anon->lock);
+	struct page *page = pa_get_page_for_index(anon->pages, index);
+	mutex_release(&anon->lock);
+	return page;
+}
+
+struct page *anon_cow_from_page(struct anon_backing *anon, size_t index,
+								struct page *page, size_t length) {
+	if (anon == NULL || page == NULL || index >= anon->length) {
+		return NULL;
+	}
+
+	mutex_acquire(&anon->lock);
+
+	struct page_array_node *existing =
+		pa_get_page_node_for_index(anon->pages, index);
+	if (existing != NULL) {
+		mutex_release(&anon->lock);
+		return anon_cow_page(anon, index);
+	}
+
+	bool zeroed = false;
+	uint64_t new_phys = phys_alloc_zeroed(PAGE_USAGE_ANON, &zeroed);
+	if (new_phys == 0) {
+		mutex_release(&anon->lock);
+		return NULL;
+	}
+
+	uint8_t *dst = virt_phys_to_virt(new_phys);
+	uint8_t *src = virt_phys_to_virt(page->page_frame_number << PAGE_SHIFT);
+
+	if (!zeroed) {
+		memzero(dst, PAGE_SIZE);
+	}
+
+	memcpy(dst, src, length);
+
+	struct page *new_page = phys_addr_to_page(new_phys);
+	if (!pa_add_page_for_index(anon->pages, index, new_page)) {
+		phys_free(new_phys);
+		mutex_release(&anon->lock);
+		return NULL;
+	}
 
 	mutex_release(&anon->lock);
 	return new_page;

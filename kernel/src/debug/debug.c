@@ -84,5 +84,6 @@ void panic_(const char *filename, int line, uintptr_t ip, uintptr_t bp,
 }
 
 void syscall_debug(void *ctx, const char *string) {
+	(void)ctx;
 	kprintf("%s", string);
 }

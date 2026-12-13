@@ -52,7 +52,6 @@ syscall5:
 	syscall
 	ret
 
-; Disgusting hack, drops r12 current value
 syscall6:
 	mov rax, rdi
 	mov rdi, rsi
@@ -60,8 +59,7 @@ syscall6:
 	mov rdx, rcx
 	mov r10, r8
 	mov r8, r9
-	pop r12
-	pop r9
+	mov r9, [rsp+8]
+
 	syscall
-	push r12
 	ret

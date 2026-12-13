@@ -97,7 +97,7 @@ void pa_remove_page_at_index(struct page_array *pa, size_t index) {
 	mutex_release(&pa->lock);
 }
 
-void pa_destroy(struct page_array *pa) {
+void pa_destroy(struct page_array *pa, bool free_pages) {
 	if (pa == NULL) {
 		return;
 	}
@@ -108,7 +108,9 @@ void pa_destroy(struct page_array *pa) {
 		rbtree_remove(&pa->pages, node);
 		struct page_array_node *pa_node =
 			CONTAINER_OF(node, struct page_array_node, node);
-		phys_free(pa_node->page->page_frame_number << PAGE_SHIFT);
+		if (free_pages) {
+			phys_free(pa_node->page->page_frame_number << PAGE_SHIFT);
+		}
 		kfree(pa_node, 'NRGP');
 	}
 	pa->page_count = 0;
@@ -119,7 +121,10 @@ void pa_destroy(struct page_array *pa) {
 
 void *pa_map_in_hyperspace(struct page_array *pa) {
 	mutex_acquire(&pa->lock);
-	uintptr_t base = hyperspace_ptr;
+
+	uintptr_t base = __atomic_fetch_add(
+		&hyperspace_ptr, pa->page_count << PAGE_SHIFT, __ATOMIC_SEQ_CST);
+
 	RBTREE_FOR_EACH_SAFE(pa->pages, node, next) {
 		struct page_array_node *page_node =
 			CONTAINER_OF(node, struct page_array_node, node);
@@ -131,10 +136,8 @@ void *pa_map_in_hyperspace(struct page_array *pa) {
 					  page->page_frame_number << PAGE_SHIFT,
 					  PT_FLAG_PRESENT | PT_FLAG_WRITE, false);
 	}
-	__atomic_add_fetch(&hyperspace_ptr, pa->page_count << PAGE_SHIFT,
-					   __ATOMIC_SEQ_CST);
-	mutex_release(&pa->lock);
 
+	mutex_release(&pa->lock);
 	return (void *)base;
 }
 

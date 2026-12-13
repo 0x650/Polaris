@@ -2,7 +2,6 @@
 #include <errno.h>
 #include <klibc/mem.h>
 #include <mm/alloc.h>
-#include <sched/process.h>
 #include <stddef.h>
 #include <vfs/resource.h>
 #include <vfs/vfs.h>
@@ -540,8 +539,7 @@ static int vfs_get_fd_for_process(struct process *proc) {
 	return -EMFILE;
 }
 
-static struct resource_handle *vfs_get_handle_for_fd(struct process *proc,
-													 int fd) {
+struct resource_handle *vfs_get_handle_for_fd(struct process *proc, int fd) {
 	if (proc == NULL) {
 		return NULL;
 	}
@@ -562,7 +560,7 @@ int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
 
-	if (!virt_validate_pointer(running_proc->addr_space, pathname, PAGE_SIZE)) {
+	if (!virt_validate_pointer(running_proc->addr_space, pathname, 256)) {
 		return -EFAULT;
 	}
 

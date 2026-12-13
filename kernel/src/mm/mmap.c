@@ -2,6 +2,7 @@
 #include <klibc/mem.h>
 #include <mm/alloc.h>
 #include <mm/mmap.h>
+#include <sched/process.h>
 
 static struct mmap_mapped_range *
 mmap_find_overlap(struct address_space *addr_space, uintptr_t start,
@@ -30,34 +31,29 @@ mmap_find_overlap(struct address_space *addr_space, uintptr_t start,
 }
 
 static void mmap_range_ref_backing(struct mmap_mapped_range *range) {
-	if (range->flags & MAP_ANON) {
-		if (range->anon_backing != NULL) {
-			anon_ref(range->anon_backing);
-		}
-	} else {
-		if (range->resource_backing != NULL) {
-			resource_ref(range->resource_backing);
-		}
+	if (range->anon_backing != NULL) {
+		anon_ref(range->anon_backing);
+	}
+	if (range->resource_backing != NULL) {
+		resource_ref(range->resource_backing);
 	}
 }
 
 static void mmap_range_unref_backing(struct mmap_mapped_range *range) {
-	if (range->flags & MAP_ANON) {
-		if (range->anon_backing != NULL) {
-			anon_unref(range->anon_backing);
-		}
-	} else {
-		if (range->resource_backing != NULL) {
-			resource_unref(range->resource_backing);
-		}
+	if (range->anon_backing != NULL) {
+		anon_unref(range->anon_backing);
+	}
+	if (range->resource_backing != NULL) {
+		resource_unref(range->resource_backing);
 	}
 }
 
 static void mmap_range_advance_offset(struct mmap_mapped_range *range,
 									  size_t byte_delta) {
-	if (range->flags & MAP_ANON) {
+	if (range->anon_backing != NULL) {
 		range->page_offset += byte_delta >> PAGE_SHIFT;
-	} else {
+	}
+	if (range->resource_backing != NULL) {
 		range->resource_offset += (off_t)byte_delta;
 	}
 }
@@ -78,14 +74,14 @@ mmap_range_clone_slice(struct mmap_mapped_range *src, uintptr_t slice_start,
 	slice->flags = src->flags;
 	slice->to_copy = src->to_copy;
 
-	if (src->flags & MAP_ANON) {
+	size_t delta = slice_start - src->base;
+	if (src->anon_backing != NULL) {
 		slice->anon_backing = src->anon_backing;
-		slice->page_offset =
-			src->page_offset + ((slice_start - src->base) >> PAGE_SHIFT);
-	} else {
+		slice->page_offset = src->page_offset + (delta >> PAGE_SHIFT);
+	}
+	if (src->resource_backing != NULL) {
 		slice->resource_backing = src->resource_backing;
-		slice->resource_offset =
-			src->resource_offset + (off_t)(slice_start - src->base);
+		slice->resource_offset = src->resource_offset + (off_t)delta;
 	}
 
 	mmap_range_ref_backing(slice);
@@ -118,8 +114,6 @@ static void mmap_unmap_pages(struct address_space *addr_space, uintptr_t start,
 		rbtree_remove(&addr_space->mapped_pages->pages, node);
 		addr_space->mapped_pages->page_count--;
 		mutex_release(&addr_space->mapped_pages->lock);
-
-		phys_free(pa_node->page->page_frame_number << PAGE_SHIFT);
 
 		kfree(pa_node, 'NRGP');
 		virt_unmap_page(addr_space->directory_base, idx << PAGE_SHIFT);
@@ -157,8 +151,26 @@ static void mmap_protect_pages(struct address_space *addr_space,
 		}
 
 		uint64_t pt_flags = base_flags;
-		if (is_private && (range->to_copy || page->reference_count > 1)) {
-			pt_flags &= ~PT_FLAG_WRITE;
+		if (is_private) {
+			bool still_backing_page = false;
+			if ((range->flags & MAP_ANON) == 0) {
+				if (range->anon_backing == NULL) {
+					still_backing_page = true;
+				} else {
+					size_t anon_idx =
+						range->page_offset +
+						(((idx << PAGE_SHIFT) - range->base) >> PAGE_SHIFT);
+					if (anon_lookup_page(range->anon_backing, anon_idx) !=
+						page) {
+						still_backing_page = true;
+					}
+				}
+			}
+
+			if (still_backing_page || range->to_copy ||
+				page->reference_count > 1) {
+				pt_flags &= ~PT_FLAG_WRITE;
+			}
 		}
 
 		virt_remap_page(addr_space->directory_base, idx << PAGE_SHIFT,
@@ -186,15 +198,16 @@ struct mmap_mapped_range *mmap_find_range(struct address_space *addr_space,
 }
 
 int mmap_map_anon_range(struct address_space *addr_space, uintptr_t base,
-						size_t length, int protections, bool reserve) {
+						size_t length, int protections, int flags,
+						bool reserve) {
 	if (length == 0) {
 		return -EINVAL;
 	}
 
-	mutex_acquire(&addr_space->lock);
-
 	base = ALIGN_DOWN(base, PAGE_SIZE);
 	length = ALIGN_UP(length, PAGE_SIZE);
+
+	mutex_acquire(&addr_space->lock);
 
 	if (mmap_find_overlap(addr_space, base, base + length) != NULL) {
 		mutex_release(&addr_space->lock);
@@ -203,20 +216,18 @@ int mmap_map_anon_range(struct address_space *addr_space, uintptr_t base,
 
 	struct mmap_mapped_range *range =
 		kmalloc(sizeof(struct mmap_mapped_range), 'GNAR');
-
 	if (range == NULL) {
 		mutex_release(&addr_space->lock);
 		return -ENOMEM;
 	}
 
 	memzero(range, sizeof(struct mmap_mapped_range));
-
 	range->base = base;
 	range->length = length;
 	range->protections = protections;
-	range->flags |= MAP_ANON;
+	range->flags = flags | MAP_ANON;
 
-	range->anon_backing = anon_new(length);
+	range->anon_backing = anon_new(length >> PAGE_SHIFT);
 	if (range->anon_backing == NULL) {
 		kfree(range, 'GNAR');
 		mutex_release(&addr_space->lock);
@@ -227,15 +238,10 @@ int mmap_map_anon_range(struct address_space *addr_space, uintptr_t base,
 		for (size_t i = 0; i < length; i += PAGE_SIZE) {
 			struct page *page =
 				anon_get_page_for_index(range->anon_backing, i >> PAGE_SHIFT);
-			if (page == NULL) {
-				anon_unref(range->anon_backing);
-				kfree(range, 'GNAR');
-				mutex_release(&addr_space->lock);
-				return -ENOMEM;
-			}
-			if (!pa_add_page_for_index(
-					addr_space->mapped_pages,
-					ALIGN_DOWN(base + i, PAGE_SIZE) >> PAGE_SHIFT, page)) {
+			if (page == NULL ||
+				!pa_add_page_for_index(addr_space->mapped_pages,
+									   (base + i) >> PAGE_SHIFT, page)) {
+				mmap_unmap_pages(addr_space, base, base + i);
 				anon_unref(range->anon_backing);
 				kfree(range, 'GNAR');
 				mutex_release(&addr_space->lock);
@@ -246,8 +252,53 @@ int mmap_map_anon_range(struct address_space *addr_space, uintptr_t base,
 						  mmap_protections_to_pt_flags(protections), false);
 		}
 	}
-	rbtree_insert(&addr_space->mappings, &range->node);
 
+	rbtree_insert(&addr_space->mappings, &range->node);
+	mutex_release(&addr_space->lock);
+	return 0;
+}
+
+int mmap_map_resource_range(struct address_space *addr_space,
+							struct resource *resource, uintptr_t base,
+							size_t length, int protections, int flags,
+							off_t offset) {
+	if (resource == NULL || length == 0 || offset < 0 ||
+		(offset & (PAGE_SIZE - 1)) != 0) {
+		return -EINVAL;
+	}
+
+	base = ALIGN_DOWN(base, PAGE_SIZE);
+	length = ALIGN_UP(length, PAGE_SIZE);
+
+	if (resource->ops.get_page == NULL) {
+		return -ENODEV;
+	}
+
+	mutex_acquire(&addr_space->lock);
+
+	if (mmap_find_overlap(addr_space, base, base + length) != NULL) {
+		mutex_release(&addr_space->lock);
+		return -EEXIST;
+	}
+
+	struct mmap_mapped_range *range =
+		kmalloc(sizeof(struct mmap_mapped_range), 'GNAR');
+	if (range == NULL) {
+		mutex_release(&addr_space->lock);
+		return -ENOMEM;
+	}
+
+	memzero(range, sizeof(struct mmap_mapped_range));
+	range->base = base;
+	range->length = length;
+	range->protections = protections;
+	range->flags = flags & ~MAP_ANON;
+	range->resource_backing = resource;
+	range->resource_offset = offset;
+
+	resource_ref(resource);
+
+	rbtree_insert(&addr_space->mappings, &range->node);
 	mutex_release(&addr_space->lock);
 	return 0;
 }
@@ -415,6 +466,8 @@ int mmap_clone_ranges(struct address_space *dst, struct address_space *src) {
 	mutex_acquire(&src->lock);
 	mutex_acquire(&dst->lock);
 
+	dst->mmap_next_free_base = src->mmap_next_free_base;
+
 	RBTREE_FOR_EACH_SAFE(src->mappings, node, next) {
 		struct mmap_mapped_range *src_range =
 			CONTAINER_OF(node, struct mmap_mapped_range, node);
@@ -433,13 +486,11 @@ int mmap_clone_ranges(struct address_space *dst, struct address_space *src) {
 		dst_range->protections = src_range->protections;
 		dst_range->flags = src_range->flags;
 
-		if (src_range->flags & MAP_ANON) {
-			dst_range->anon_backing = src_range->anon_backing;
-			dst_range->page_offset = src_range->page_offset;
-		} else {
-			dst_range->resource_backing = src_range->resource_backing;
-			dst_range->resource_offset = src_range->resource_offset;
-		}
+		dst_range->anon_backing = src_range->anon_backing;
+		dst_range->page_offset = src_range->page_offset;
+
+		dst_range->resource_backing = src_range->resource_backing;
+		dst_range->resource_offset = src_range->resource_offset;
 
 		mmap_range_ref_backing(dst_range);
 
@@ -468,4 +519,108 @@ void mmap_destroy_ranges(struct address_space *addr_space) {
 		mmap_range_unref_backing(range);
 		kfree(range, 'GNAR');
 	}
+}
+
+void *syscall_mmap(void *ctx, void *addr, size_t length, int protections,
+				   int flags, int fd, off_t offset) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+	struct address_space *addr_space = running_proc->addr_space;
+
+	if (addr != NULL && !virt_is_pointer_in_user_range(addr)) {
+		return (void *)-EINVAL;
+	}
+
+	if (length == 0) {
+		return (void *)-EINVAL;
+	}
+
+	length = ALIGN_UP(length, PAGE_SIZE);
+	addr = (void *)ALIGN_DOWN((uintptr_t)addr, PAGE_SIZE);
+
+	if (!virt_is_pointer_in_user_range(addr + length)) {
+		return (void *)-EINVAL;
+	}
+
+	int ret = 0;
+
+	if ((flags & MAP_PRIVATE) != 0 && (flags & MAP_SHARED) != 0) {
+		return (void *)-EINVAL;
+	}
+
+	// Incase the mapping fails we incremented the next free base either way.
+	// There should be a better way to handle finding free ranges.
+	if ((flags & MAP_FIXED) == 0) {
+		mutex_acquire(&addr_space->lock);
+		addr = (void *)addr_space->mmap_next_free_base;
+		addr_space->mmap_next_free_base += length + PAGE_SIZE;
+		mutex_release(&addr_space->lock);
+	} else {
+		// Disallow mapping NULL because its evil
+		if (addr == NULL) {
+			return (void *)-EINVAL;
+		}
+		ret = munmap_range(addr_space, (uintptr_t)addr, length);
+		if (ret < 0) {
+			return (void *)(intptr_t)ret;
+		}
+	}
+
+	if ((flags & MAP_ANON) != 0) {
+		ret = mmap_map_anon_range(addr_space, (uintptr_t)addr, length,
+								  protections, flags, false);
+	} else {
+		struct resource_handle *handle =
+			vfs_get_handle_for_fd(running_proc, fd);
+
+		if (handle == NULL) {
+			return (void *)-EBADF;
+		}
+
+		int accmode = handle->flags & O_ACCMODE;
+
+		if (accmode == O_WRONLY) {
+			return (void *)-EACCES;
+		}
+
+		if ((flags & MAP_SHARED) != 0 && (protections & PROT_WRITE) != 0 &&
+			accmode != O_RDWR) {
+			return (void *)-EACCES;
+		}
+
+		ret = mmap_map_resource_range(addr_space, handle->res, (uintptr_t)addr,
+									  length, protections, flags, offset);
+	}
+
+	return ret < 0 ? (void *)(intptr_t)ret : addr;
+}
+
+int syscall_munmap(void *ctx, void *addr, size_t length) {
+	(void)ctx;
+
+	if (!virt_is_pointer_in_user_range(addr)) {
+		return -EINVAL;
+	}
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+	struct address_space *addr_space = running_proc->addr_space;
+
+	return munmap_range(addr_space, (uintptr_t)addr, length);
+}
+
+int syscall_mprotect(void *ctx, void *addr, size_t length, int protections) {
+	(void)ctx;
+
+	if (!virt_is_pointer_in_user_range(addr)) {
+		return -EINVAL;
+	}
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+	struct address_space *addr_space = running_proc->addr_space;
+
+	return mprotect_range(addr_space, (uintptr_t)addr, length, protections);
 }

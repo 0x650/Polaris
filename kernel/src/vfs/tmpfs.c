@@ -112,11 +112,20 @@ static ssize_t tmpfs_write(struct resource *this, const void *buffer,
 	return (ssize_t)written;
 }
 
+static struct page *tmpfs_get_page(struct resource *this, int flags,
+								   size_t page_idx) {
+	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
+	mutex_acquire(&this->lock);
+	struct page *p = pc_get_page(this, page_idx, true);
+	mutex_release(&this->lock);
+	return p;
+}
+
 static void tmpfs_destroy(struct resource *this) {
 	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
 	mutex_acquire(&this->lock);
 
-	pa_destroy(this->pc.pages);
+	pa_destroy(this->pc.pages, true);
 
 	mutex_release(&this->lock);
 }
@@ -144,12 +153,14 @@ static struct vfs_node *tmpfs_create(struct vfs_filesystem *fs,
 		}
 		tmp_res->res.ops.read = tmpfs_read;
 		tmp_res->res.ops.write = tmpfs_write;
+		tmp_res->res.ops.get_page = tmpfs_get_page;
+		tmp_res->res.ops.destroy = tmpfs_destroy;
 	}
 
 	struct vfs_node *node = vfs_create_node(name, parent);
 	if (node == NULL) {
 		if (tmp_res->res.pc.pages != NULL) {
-			pa_destroy(tmp_res->res.pc.pages);
+			pa_destroy(tmp_res->res.pc.pages, true);
 		}
 		kfree(tmp_res, 'RFMT');
 		return NULL;

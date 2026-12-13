@@ -20,7 +20,7 @@ void virt_destroy_address_space(struct address_space *addr_space) {
 	}
 
 	mmap_destroy_ranges(addr_space);
-	pa_destroy(addr_space->mapped_pages);
+	pa_destroy(addr_space->mapped_pages, false);
 
 	kfree(addr_space, 'CPSA');
 }
@@ -48,6 +48,7 @@ struct address_space *virt_new_address_space(void) {
 
 	virt_setup_directory(addr_space->directory_base);
 
+	addr_space->mmap_next_free_base = VIRT_USER_INITIAL_MMAP_FREE_BASE;
 	addr_space->mappings.value_of_node = mmap_value_of_range;
 
 	return addr_space;
@@ -75,13 +76,13 @@ bool virt_validate_pointer(struct address_space *addr_space, void *ptr,
 	struct mmap_mapped_range *range =
 		mmap_find_range(addr_space, (uintptr_t)ptr);
 
-	mutex_release(&addr_space->lock);
-
-	if (range == NULL) {
-		return false;
+	bool res = false;
+	if (range != NULL) {
+		res = (uintptr_t)ptr >= range->base &&
+			  (uintptr_t)ptr + length <= range->base + range->length;
 	}
 
-	return (uintptr_t)ptr >= range->base &&
-		   (uintptr_t)ptr <= range->base + range->length;
-}
+	mutex_release(&addr_space->lock);
 
+	return res;
+}

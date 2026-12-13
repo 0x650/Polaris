@@ -8,6 +8,7 @@
 
 struct address_space {
 	struct mutex lock;
+	uintptr_t mmap_next_free_base;
 	uint64_t directory_base;
 	struct page_array *mapped_pages;
 	rbtree_t mappings;

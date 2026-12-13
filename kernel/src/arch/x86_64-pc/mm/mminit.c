@@ -140,6 +140,8 @@ void phys_init(void) {
 void virt_page_fault_handler(registers_t *r) {
 	uintptr_t faulting_address = read_cr("2");
 
+	int ret = 0;
+
 	if (virt_should_fault_be_handled(r->errorCode)) {
 		sti();
 
@@ -148,16 +150,19 @@ void virt_page_fault_handler(registers_t *r) {
 			fault_type |= FAULT_TYPE_WRITE;
 		}
 
-		if (fault_handle(faulting_address, fault_type) == 0) {
+		ret = fault_handle(faulting_address, fault_type);
+
+		if (ret == 0) {
 			return;
 		}
 	}
 
-	panic_(__FILE__, __LINE__, r->rip, r->rbp, "Page fault at %p %s:%s:%s:%s!",
-		   faulting_address, (r->errorCode & FAULT_P) ? "P" : "NP",
+	panic_(__FILE__, __LINE__, r->rip, r->rbp,
+		   "Page fault at %p %s:%s:%s:%s %d!", faulting_address,
+		   (r->errorCode & FAULT_P) ? "P" : "NP",
 		   (r->errorCode & FAULT_W) ? "W" : "R",
 		   (r->errorCode & FAULT_ID) ? "X" : "NX",
-		   (r->errorCode & FAULT_U) ? "U" : "S");
+		   (r->errorCode & FAULT_U) ? "U" : "S", ret);
 }
 
 void virt_init(void) {
