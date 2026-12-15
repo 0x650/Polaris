@@ -41,39 +41,47 @@ struct thread *sched_pop_thread_from_queue(struct run_queue *queue) {
 	return thrd;
 }
 
-void sched_enqueue_thread(struct thread *thrd) {
+static size_t sched_processor_cursor = 0;
+
+static struct run_queue *sched_pick_best_queue(void) {
+	size_t cpu_count = prcb_query_processor_count();
+	size_t start =
+		__atomic_fetch_add(&sched_processor_cursor, 1, __ATOMIC_RELAXED) %
+		cpu_count;
+
 	struct run_queue *best_queue = NULL;
-
 	size_t smallest = SIZE_MAX;
-	for (size_t i = 0; i < prcb_query_processor_count(); i++) {
-		struct prcb *p = prcb_query_processor_by_id(i);
 
-		if (__atomic_load_n(&p->thread_queue.count, __ATOMIC_RELAXED) <
-			smallest) {
-			smallest = p->thread_queue.count;
+	for (size_t i = 0; i < cpu_count; i++) {
+		struct prcb *p = prcb_query_processor_by_id((start + i) % cpu_count);
+
+		size_t load = __atomic_load_n(&p->thread_queue.count, __ATOMIC_RELAXED);
+		if (p->running_thread != NULL && p->running_thread != p->idle_thread) {
+			load++;
+		}
+
+		if (load < smallest) {
+			smallest = load;
 			best_queue = &p->thread_queue;
+			if (smallest == 0) {
+				break;
+			}
 		}
 	}
+
+	return best_queue;
+}
+
+void sched_enqueue_thread(struct thread *thrd) {
+	struct run_queue *best_queue = sched_pick_best_queue();
+
+	thrd->first_scheduled_at = timer_get_ns();
 
 	sched_push_thread_to_queue(best_queue, thrd);
 }
 
 void sched_enqueue_new_thread(struct thread *thrd) {
-	struct run_queue *best_queue = NULL;
-
-	size_t smallest = SIZE_MAX;
-	for (size_t i = 0; i < prcb_query_processor_count(); i++) {
-		struct prcb *p = prcb_query_processor_by_id(i);
-		if (__atomic_load_n(&p->thread_queue.count, __ATOMIC_RELAXED) <
-			smallest) {
-			smallest = p->thread_queue.count;
-			best_queue = &p->thread_queue;
-		}
-	}
-
-	thrd->first_scheduled_at = timer_get_ns();
-
-	sched_push_thread_to_queue(best_queue, thrd);
+	sched_enqueue_thread(thrd);
 }
 
 void sched_push_running_thread_to_wait_queue(struct wait_queue *queue) {
