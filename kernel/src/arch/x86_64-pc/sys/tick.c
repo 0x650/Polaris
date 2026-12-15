@@ -77,6 +77,8 @@ void timer_tick_handler(registers_t *r) {
 
 	wrmsr(MSR_FS_BASE, (uint64_t)running_thread->thread_pointer);
 
+	running_thread->last_scheduled_at = timer_get_ns();
+
 	*r = running_thread->registers;
 
 	apic_eoi();

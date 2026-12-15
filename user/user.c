@@ -1,3 +1,4 @@
+#include <bits/time.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <stdatomic.h>
@@ -21,8 +22,6 @@ uint64_t syscall5(uint64_t syscall_number, uint64_t args0,
 uint64_t syscall6(uint64_t syscall_number, uint64_t args0,
 						uint64_t args1, uint64_t args2, uint64_t args3,
 						uint64_t args4, uint64_t args5);
-
-extern void dbgbrk(uint64_t value);
 
 char *ltoa(int64_t value, char *str, int base) {
 	char *rc;
@@ -132,7 +131,8 @@ enum SYSCALL_NUMBERS {
 	SYSCALL_FUTEX_WAKE,
 	SYSCALL_MMAP,
 	SYSCALL_MUNMAP,
-	SYSCALL_MPROTECT
+	SYSCALL_MPROTECT,
+	SYSCALL_GET_TIME,
 };
 
 void puts(const char *string) {
@@ -203,6 +203,10 @@ int mprotect(void *addr, size_t length, int protections) {
 	return syscall3(SYSCALL_MPROTECT, (uintptr_t)addr, length, protections);
 }
 
+int get_time(int clock, struct timespec *ts) {
+	return syscall2(SYSCALL_GET_TIME, clock, (uintptr_t)ts);
+}
+
 void mutex_lock(mutex_t *m) {
 	while (atomic_exchange(m, 1) == 1) {
 		futex_wait(m, 1, NULL);
@@ -223,14 +227,35 @@ void thread2(void) {
 	thread_exit();
 }
 
+void print_time(void) {
+	char time[21] = {0};
+	struct timespec time_ts = {0};
+	get_time(CLOCK_REALTIME, &time_ts);
+	ultoa(time_ts.tv_sec, time, 10);
+
+	char buffer[128] = {0};
+
+	strcat(buffer, "The time is ");
+	strcat(buffer, time);
+	strcat(buffer, "\r\n");
+
+	puts(buffer);
+}
+
 void thread1(void) {
 	puts("[t1] Hello I am thread 1\r\n");
 	mutex_lock(&funny_mutex);
 	void *stack2 = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
 	thread_new((uintptr_t)thread2, (uintptr_t)stack2 + 4096);
+
+	print_time();
+
 	struct timespec ts = {.tv_sec = 1, .tv_nsec = 0};
 	sleep(&ts, NULL);
 	mutex_unlock(&funny_mutex);
+
+	print_time();
+
 	thread_exit();
 }
 

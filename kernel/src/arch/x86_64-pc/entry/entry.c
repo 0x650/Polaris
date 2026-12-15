@@ -4,6 +4,7 @@
 #include <limine.h>
 #include <mm/mminit.h>
 #include <sched/sched.h>
+#include <sched/timer.h>
 #include <stdint.h>
 #include <sys/acpi.h>
 #include <sys/isr.h>
@@ -27,6 +28,10 @@ static volatile struct limine_executable_file_request executable_file_request =
 [[gnu::used, gnu::section(".limine_requests")]]
 static volatile struct limine_module_request module_request = {
 	.id = LIMINE_MODULE_REQUEST_ID, .revision = 0};
+
+[[gnu::used, gnu::section(".limine_requests")]]
+static volatile struct limine_date_at_boot_request date_at_boot_request = {
+	.id = LIMINE_DATE_AT_BOOT_REQUEST_ID, .revision = 0};
 
 uint8_t nmi_state = 0;
 void nmi_vector(registers_t *reg) {
@@ -56,6 +61,8 @@ void arch_entry(void) {
 
 	elf_init_kernel_symbols(
 		executable_file_request.response->executable_file->address);
+
+	time_at_boot = date_at_boot_request.response->timestamp;
 
 	if (module_request.response != NULL &&
 		module_request.response->module_count > 0) {

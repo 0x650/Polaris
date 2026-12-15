@@ -35,6 +35,7 @@ struct syscall_entry syscall_table[] = {
 	SYSCALL(syscall_mmap),
 	SYSCALL(syscall_munmap),
 	SYSCALL(syscall_mprotect),
+	SYSCALL(syscall_get_time),
 };
 // clang-format on
 

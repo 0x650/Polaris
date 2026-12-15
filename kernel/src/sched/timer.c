@@ -10,6 +10,8 @@
 
 #define ONE_SECOND_IN_NS 1000000000
 
+uint64_t time_at_boot = 0;
+
 void timer_process_queue(void) {
 	uint64_t now = timer_get_ns();
 	struct prcb *this_processor = prcb_query_current_processor();
@@ -50,7 +52,7 @@ int timer_register_callback(struct timespec *expiry_time,
 	if (expiry_time->tv_nsec < 0 || expiry_time->tv_sec < 0) {
 		return -EINVAL;
 	}
-	
+
 	struct timer *t = kmalloc(sizeof(struct timer), 'RMIT');
 
 	if (t == NULL) {
@@ -141,4 +143,38 @@ int syscall_sleep(void *ctx, struct timespec *request,
 	}
 
 	return ret;
+}
+
+int syscall_get_time(void *ctx, int clock, struct timespec *ts) {
+	(void)ctx;
+
+	struct thread *running_thrd = sched_get_running_thread();
+	struct process *running_proc = running_thrd->mother_proc;
+
+	if (!virt_validate_pointer(running_proc->addr_space, ts,
+							   sizeof(struct timespec))) {
+		return -EFAULT;
+	}
+
+	switch (clock) {
+		case CLOCK_REALTIME:
+		case CLOCK_REALTIME_COARSE:
+			timer_time_to_timespec(
+				time_at_boot * ONE_SECOND_IN_NS + timer_get_ns(), ts);
+			break;
+		case CLOCK_BOOTTIME:
+		case CLOCK_MONOTONIC:
+		case CLOCK_MONOTONIC_RAW:
+		case CLOCK_MONOTONIC_COARSE:
+			timer_time_to_timespec(timer_get_ns(), ts);
+			break;
+		case CLOCK_PROCESS_CPUTIME_ID:
+		case CLOCK_THREAD_CPUTIME_ID:
+			timer_time_to_timespec(0, ts);
+			break;
+		default:
+			return -EINVAL;
+	}
+
+	return 0;
 }

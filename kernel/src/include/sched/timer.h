@@ -20,6 +20,8 @@ struct timer {
 	llist_node_t p_links;
 };
 
+extern uint64_t time_at_boot;
+
 void timer_process_queue(void);
 int timer_register_callback(struct timespec *expiry_time,
 							void (*callback)(struct timer *, void *ctx),
@@ -29,5 +31,6 @@ uint64_t timer_get_ns(void);
 
 int syscall_sleep(void *ctx, struct timespec *request,
 				  struct timespec *remaining);
+int syscall_get_time(void *ctx, int clock, struct timespec *ts);
 
 #endif

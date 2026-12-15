@@ -21,7 +21,8 @@ enum thread_state {
 struct thread {
 	size_t tid;
 
-	size_t last_scheduled_at;
+	uint64_t last_scheduled_at;
+	uint64_t first_scheduled_at;
 
 	struct spinlock lock;
 

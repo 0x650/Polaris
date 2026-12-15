@@ -6,6 +6,7 @@
 #include <sched/process.h>
 #include <sched/sched.h>
 #include <sched/thread.h>
+#include <sched/timer.h>
 #include <sys/prcb.h>
 #include <sys/types.h>
 
@@ -70,6 +71,8 @@ void sched_enqueue_new_thread(struct thread *thrd) {
 			best_queue = &p->thread_queue;
 		}
 	}
+
+	thrd->first_scheduled_at = timer_get_ns();
 
 	sched_push_thread_to_queue(best_queue, thrd);
 }
