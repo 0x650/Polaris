@@ -122,9 +122,11 @@ enum SYSCALL_NUMBERS {
 	SYSCALL_GETPPID,
 	SYSCALL_GETTID,
 	SYSCALL_OPENAT,
+	SYSCALL_STATAT,
 	SYSCALL_READ,
 	SYSCALL_WRITE,
 	SYSCALL_SEEK,
+	SYSCALL_IOCTL,
 	SYSCALL_CLOSE,
 	SYSCALL_SLEEP,
 	SYSCALL_FUTEX_WAIT,
@@ -173,6 +175,10 @@ ssize_t write(int fd, const void *buffer, size_t length) {
 
 ssize_t seek(int fd, off_t offset, int whence) {
 	return syscall3(SYSCALL_SEEK, fd, offset, whence);
+}
+
+ssize_t ioctl(int fd, int request, uintptr_t arg) {
+	return syscall3(SYSCALL_IOCTL, fd, request, arg);
 }
 
 int close(int fd) {

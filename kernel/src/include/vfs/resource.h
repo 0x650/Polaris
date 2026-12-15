@@ -1,7 +1,8 @@
 #ifndef RESOURCE_H
 #define RESOURCE_H
 
-#include <fcntl.h>
+#include <abi-bits/fcntl.h>
+#include <abi-bits/seek-whence.h>
 #include <locks/mutex.h>
 #include <mm/pa.h>
 #include <sys/stat.h>

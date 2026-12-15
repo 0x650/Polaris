@@ -66,9 +66,13 @@ struct resource_handle *vfs_get_handle_for_fd(struct process *proc, int fd);
 
 int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 				   mode_t mode);
+int syscall_statat(void *ctx, int dir_fd, const char *path, int flags,
+				   struct stat *statbuf);
 ssize_t syscall_read(void *ctx, int fd, void *buffer, size_t count);
 ssize_t syscall_write(void *ctx, int fd, const void *buffer, size_t count);
 ssize_t syscall_seek(void *ctx, int fd, off_t offset, int whence);
+ssize_t syscall_ioctl(void *ctx, int fd, int request, uintptr_t arg);
+int syscall_fstat(void *ctx, int fd, struct stat *statbuf);
 int syscall_close(void *ctx, int fd);
 
 #endif

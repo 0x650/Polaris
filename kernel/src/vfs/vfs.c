@@ -341,9 +341,9 @@ int vfs_open(struct vfs_node *root_node, struct vfs_node *cwd_node,
 	}
 
 	struct vfs_node *node = NULL;
-	int err = vfs_path_to_node(root_node, cwd_node, path, flags, mode, &node);
-	if (err < 0) {
-		return err;
+	int ret = vfs_path_to_node(root_node, cwd_node, path, flags, mode, &node);
+	if (ret < 0) {
+		return ret;
 	}
 
 	if (node->res == NULL) {
@@ -371,21 +371,21 @@ int vfs_open(struct vfs_node *root_node, struct vfs_node *cwd_node,
 	resource_ref(handle->res);
 
 	if (handle->res->ops.open != NULL) {
-		err = handle->res->ops.open(node, handle);
-		if (err < 0) {
+		ret = handle->res->ops.open(node, handle);
+		if (ret < 0) {
 			resource_unref(handle->res);
 			kfree(handle, 'HSRV');
-			return err;
+			return ret;
 		}
 	}
 
 	if ((flags & O_TRUNC) && S_ISREG(handle->res->stat.st_mode) &&
 		((flags & O_ACCMODE) != O_RDONLY)) {
 		if (handle->res->ops.truncate != NULL) {
-			err = handle->res->ops.truncate(handle->res, 0);
-			if (err < 0) {
+			ret = handle->res->ops.truncate(handle->res, 0);
+			if (ret < 0) {
 				vfs_close(handle);
-				return err;
+				return ret;
 			}
 		}
 	}
@@ -485,6 +485,14 @@ ssize_t vfs_seek(struct resource_handle *handle, off_t offset, int whence) {
 	handle->position = new_pos;
 
 	return new_pos;
+}
+
+ssize_t vfs_ioctl(struct resource_handle *handle, int request, uintptr_t arg) {
+	if (handle == NULL || handle->res == NULL) {
+		return -EBADF;
+	}
+
+	return handle->res->ops.ioctl(handle->res, request, arg);
 }
 
 struct resource_handle *vfs_clone_handle(struct resource_handle *src) {
@@ -620,6 +628,57 @@ int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 	return ret;
 }
 
+int syscall_statat(void *ctx, int dir_fd, const char *path, int flags,
+				   struct stat *statbuf) {
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (!virt_validate_pointer(running_proc->addr_space, path, 256)) {
+		return -EFAULT;
+	}
+
+	if (!virt_validate_pointer(running_proc->addr_space, statbuf,
+							   sizeof(struct stat))) {
+		return -EFAULT;
+	}
+
+	struct vfs_node *root = running_proc->root_node;
+	struct vfs_node *base = NULL;
+
+	if (path[0] == '/') {
+		base = root;
+	} else if (dir_fd == AT_FDCWD) {
+		base = running_proc->cwd_node;
+	} else {
+		struct resource_handle *dir_handle =
+			vfs_get_handle_for_fd(running_proc, dir_fd);
+
+		if (dir_handle == NULL) {
+			return -EBADF;
+		}
+
+		if (!S_ISDIR(dir_handle->res->stat.st_mode)) {
+			return -ENOTDIR;
+		}
+
+		base = dir_handle->node;
+	}
+
+	if (base == NULL) {
+		return -ENOENT;
+	}
+
+	struct vfs_node *node = NULL;
+	int ret = vfs_path_to_node(running_proc->root_node, running_proc->cwd_node,
+							   path, flags, 0, &node);
+	if (ret < 0) {
+		return ret;
+	}
+
+	*statbuf = node->res->stat;
+	return ret;
+}
+
 ssize_t syscall_read(void *ctx, int fd, void *buffer, size_t count) {
 	(void)ctx;
 
@@ -671,6 +730,40 @@ ssize_t syscall_seek(void *ctx, int fd, off_t offset, int whence) {
 	}
 
 	return vfs_seek(handle, offset, whence);
+}
+
+ssize_t syscall_ioctl(void *ctx, int fd, int request, uintptr_t arg) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, fd);
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	return vfs_ioctl(handle, request, arg);
+}
+
+int syscall_fstat(void *ctx, int fd, struct stat *statbuf) {
+	(void)ctx;
+	
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (!virt_validate_pointer(running_proc->addr_space, statbuf,
+							   sizeof(struct stat))) {
+		return -EFAULT;
+	}
+
+	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, fd);
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	*statbuf = handle->res->stat;
+	return 0;
 }
 
 int syscall_close(void *ctx, int fd) {
