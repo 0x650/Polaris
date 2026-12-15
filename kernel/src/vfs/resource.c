@@ -3,6 +3,7 @@
 #include <mm/alloc.h>
 #include <stdatomic.h>
 #include <sys/types.h>
+#include <termios.h>
 #include <vfs/resource.h>
 #include <vfs/vfs.h>
 
@@ -32,7 +33,15 @@ static int resource_stub_ioctl(struct resource *this, uint64_t op,
 	(void)op;
 	(void)arg;
 
-	return -ENOSYS;
+	switch (op) {
+		case TCGETS:
+		case TCSETS:
+		case TIOCSCTTY:
+		case TIOCGWINSZ:
+			return -ENOTTY;
+	}
+
+	return -EINVAL;
 }
 
 void *resource_create(size_t length, uint32_t tag) {

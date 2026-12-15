@@ -1,5 +1,6 @@
 #include <asm/asm.h>
 #include <debug/debug.h>
+#include <dev/console.h>
 #include <dev/streams.h>
 #include <errno.h>
 #include <handover.h>
@@ -46,6 +47,7 @@ void kernel_main(struct handover *handover) {
 	}
 
 	streams_init();
+	console_init();
 
 	if (handover->ramdisk_address == NULL || handover->ramdisk_size == 0) {
 		PANIC("No ramdisk was provided\r\n");
@@ -101,7 +103,7 @@ void kernel_main(struct handover *handover) {
 			PANIC("Failed to find init binary loader %s", ld_path);
 		}
 
-		ret = elf_load_user_binary(init_address_space, handle->res, &init_auxv,
+		ret = elf_load_user_binary(init_address_space, handle->res, &ld_auxv,
 								   0x40000000, &ld_path);
 		if (ret < 0) {
 			PANIC("Failed to load init binary loader");
@@ -116,17 +118,38 @@ void kernel_main(struct handover *handover) {
 
 	ret = mmap_map_anon_range(init_address_space, VIRT_USER_STACK_ADDRESS,
 							  VIRT_USER_STACK_SIZE, PROT_WRITE | PROT_READ,
-							  MAP_PRIVATE, false);
+							  MAP_PRIVATE, true);
 	if (ret < 0) {
 		PANIC("Failed to map stack for init thread");
 	}
 
+	char *argv[] = {"init", NULL};
+	char *envp[] = {"HOME=/", "MLIBC_RTLD_DEBUG=1", NULL};
+
+	uintptr_t sp = 0;
+	ret = virt_setup_stack_for_exec(init_address_space, VIRT_USER_STACK_ADDRESS,
+									VIRT_USER_STACK_SIZE, argv, envp,
+									&init_auxv, &sp);
+
+	if (ret < 0) {
+		PANIC("Failed to setup stack for init thread");
+	}
+
 	struct thread *init_thread =
-		thread_new_user_thread(init_process, entry_point, 0,
-							   VIRT_USER_STACK_ADDRESS, VIRT_USER_STACK_SIZE);
+		thread_new_user_thread(init_process, entry_point, 0, sp, 0);
 	if (init_thread == NULL) {
 		PANIC("Failed to create init thread");
 	}
+
+	struct resource_handle *console_handle = NULL;
+	ret = vfs_open(NULL, NULL, "/dev/console", O_RDWR, 0, &console_handle);
+	if (ret < 0) {
+		PANIC("Failed to open console device");
+	}
+
+	init_process->res_handles[0] = console_handle;
+	init_process->res_handles[1] = console_handle;
+	init_process->res_handles[2] = console_handle;
 
 	sched_enqueue_new_thread(init_thread);
 

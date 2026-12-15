@@ -64,7 +64,6 @@ void sched_enqueue_new_thread(struct thread *thrd) {
 	size_t smallest = SIZE_MAX;
 	for (size_t i = 0; i < prcb_query_processor_count(); i++) {
 		struct prcb *p = prcb_query_processor_by_id(i);
-
 		if (__atomic_load_n(&p->thread_queue.count, __ATOMIC_RELAXED) <
 			smallest) {
 			smallest = p->thread_queue.count;

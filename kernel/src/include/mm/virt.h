@@ -38,4 +38,11 @@ static inline bool virt_is_pointer_in_user_range(void *ptr) {
 	return ((uintptr_t)ptr <= VIRT_USER_MAX_ADDRESS);
 }
 
+struct auxval;
+
+int virt_setup_stack_for_exec(struct address_space *addr_space,
+							  uintptr_t stack_base, size_t stack_size,
+							  char **argv, char **envp, struct auxval *auxv,
+							  uintptr_t *sp);
+
 #endif

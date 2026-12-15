@@ -11,6 +11,7 @@
 #endif
 #include <locks/mutex.h>
 #include <mm/pa.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 

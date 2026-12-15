@@ -153,7 +153,7 @@ int elf_load_user_binary(struct address_space *address_space,
 				auxv->at_phdr = phdr.p_vaddr + load_base;
 				break;
 			case PT_INTERP: {
-				const char *path = kmalloc(phdr.p_filesz + 1, 'DLFE');
+				char *path = kmalloc(phdr.p_filesz + 1, 'DLFE');
 				if (path == NULL) {
 					ret = -ENOMEM;
 					goto fail;
@@ -165,6 +165,7 @@ int elf_load_user_binary(struct address_space *address_space,
 					goto fail;
 				}
 
+				path[phdr.p_filesz] = '\0';
 				*ld_path = path;
 
 				break;
@@ -178,28 +179,34 @@ int elf_load_user_binary(struct address_space *address_space,
 					prot |= PROT_EXEC;
 				}
 
-				size_t misalign = phdr.p_vaddr & (PAGE_SIZE - 1);
+				uintptr_t seg_vaddr = phdr.p_vaddr + load_base;
+				size_t misalign = seg_vaddr & (PAGE_SIZE - 1);
+				uintptr_t map_addr = ALIGN_DOWN(seg_vaddr, PAGE_SIZE);
 				size_t page_count =
 					DIV_ROUNDUP(phdr.p_memsz + misalign, PAGE_SIZE);
 
-				if ((ret = mmap_map_anon_range(address_space,
-											   phdr.p_vaddr + load_base,
+				if ((ret = mmap_map_anon_range(address_space, map_addr,
 											   page_count << PAGE_SHIFT, prot,
 											   MAP_PRIVATE, true)) < 0) {
 					goto fail;
 				}
 
 				struct mmap_mapped_range *range =
-					mmap_find_range(address_space, phdr.p_vaddr + load_base);
+					mmap_find_range(address_space, map_addr);
+				if (range == NULL || range->anon_backing == NULL) {
+					ret = -ENOMEM;
+					goto fail;
+				}
 
 				void *hyperspace =
 					pa_map_in_hyperspace(range->anon_backing->pages);
 				if (hyperspace == NULL) {
+					ret = -ENOMEM;
 					goto fail;
 				}
 
-				if ((ret = res->ops.read(res, hyperspace, phdr.p_filesz,
-										 phdr.p_offset)) < 0) {
+				if ((ret = res->ops.read(res, (uint8_t *)hyperspace + misalign,
+										 phdr.p_filesz, phdr.p_offset)) < 0) {
 					pa_unmap_hyperspace(range->anon_backing->pages,
 										(uintptr_t)hyperspace);
 					goto fail;
@@ -207,6 +214,7 @@ int elf_load_user_binary(struct address_space *address_space,
 
 				pa_unmap_hyperspace(range->anon_backing->pages,
 									(uintptr_t)hyperspace);
+				break;
 			}
 			default:
 				break;
@@ -221,7 +229,7 @@ int elf_load_user_binary(struct address_space *address_space,
 
 fail:
 	if (*ld_path != NULL) {
-		kfree(ld_path, 'DLFE');
+		kfree(*ld_path, 'DLFE');
 		*ld_path = NULL;
 	}
 
