@@ -8,8 +8,6 @@
 #include <sched/timer.h>
 #include <sys/prcb.h>
 
-#define ONE_SECOND_IN_NS 1000000000
-
 uint64_t time_at_boot = 0;
 
 void timer_process_queue(void) {
@@ -31,15 +29,6 @@ void timer_process_queue(void) {
 		llist_node_delete(&this_processor->timer_queue, current);
 		kfree(t, 'RMIT');
 	}
-}
-
-static uint64_t timer_timespec_to_time(struct timespec *ts) {
-	return ts->tv_nsec + ts->tv_sec * ONE_SECOND_IN_NS;
-}
-
-static void timer_time_to_timespec(uint64_t time, struct timespec *ts) {
-	ts->tv_sec = time / ONE_SECOND_IN_NS;
-	ts->tv_nsec = time % ONE_SECOND_IN_NS;
 }
 
 int timer_register_callback(struct timespec *expiry_time,

@@ -31,6 +31,9 @@ struct vfs_filesystem {
 	void (*populate)(struct vfs_filesystem *, struct vfs_node *);
 	struct vfs_node *(*create)(struct vfs_filesystem *, struct vfs_node *,
 							   const char *, mode_t);
+	struct vfs_node *(*symlink)(struct vfs_filesystem *fs,
+								struct vfs_node *parent, const char *name,
+								const char *target);
 };
 
 struct filesystem {
@@ -49,6 +52,11 @@ int vfs_path_to_node(struct vfs_node *root_node, struct vfs_node *cwd_node,
 int vfs_mount(struct vfs_node *parent, const char *source, const char *target,
 			  const char *filesystem_name);
 bool vfs_register_filesystem(const char *name, void *fs_mount);
+
+int vfs_symlink(struct vfs_node *root_node, struct vfs_node *cwd_node,
+				const char *target, const char *link_path);
+ssize_t vfs_readlink(struct vfs_node *root_node, struct vfs_node *cwd_node,
+					 const char *path, char *buf, size_t size);
 
 int vfs_open(struct vfs_node *root_node, struct vfs_node *cwd_node,
 			 const char *path, int flags, mode_t mode,

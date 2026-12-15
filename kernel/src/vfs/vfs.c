@@ -96,17 +96,22 @@ void vfs_dump_node(struct vfs_node *node) {
 	vfs_recursive_dump_node(vfs_resolve_mount(node), 0);
 }
 
+#define VFS_PATH_MAX 4096
+#define SYMLINK_DEPTH 40
+
 int vfs_path_to_node(struct vfs_node *root_node, struct vfs_node *cwd_node,
 					 const char *path, int flags, mode_t mode,
 					 struct vfs_node **node) {
 	if (node == NULL || path == NULL) {
 		return -EFAULT;
 	}
+	if (path[0] == '\0') {
+		return -ENOENT;
+	}
 
 	if (root_node == NULL) {
 		root_node = vfs_root;
 	}
-
 	if (cwd_node == NULL) {
 		cwd_node = root_node;
 	}
@@ -116,22 +121,31 @@ int vfs_path_to_node(struct vfs_node *root_node, struct vfs_node *cwd_node,
 
 	if (path[0] == '/') {
 		working_node = root_node;
-		working_path++;
+		while (*working_path == '/') {
+			working_path++;
+		}
 	}
 
 	working_node = vfs_resolve_mount(working_node);
+
+	char *path_buf = NULL;
+	char *target_buf = NULL;
+	size_t symlink_depth = 0;
+	int ret = 0;
 
 	while (*working_path != '\0') {
 		char temp[256] = {0};
 		size_t i = 0;
 		for (i = 0; working_path[i] != '/' && working_path[i] != '\0'; i++) {
 			if (i >= sizeof(temp) - 1) {
-				return -ENAMETOOLONG;
+				ret = -ENAMETOOLONG;
+				goto cleanup;
 			}
 			temp[i] = working_path[i];
 		}
 
-		if (working_path[i] == '/') {
+		bool has_slash = (working_path[i] == '/');
+		while (working_path[i] == '/') {
 			i++;
 		}
 
@@ -144,7 +158,7 @@ int vfs_path_to_node(struct vfs_node *root_node, struct vfs_node *cwd_node,
 		}
 
 		if (strcmp(temp, "..") == 0) {
-			if (working_node->parent != NULL) {
+			if (working_node != root_node && working_node->parent != NULL) {
 				working_node = vfs_resolve_mount(working_node->parent);
 			}
 			continue;
@@ -152,7 +166,8 @@ int vfs_path_to_node(struct vfs_node *root_node, struct vfs_node *cwd_node,
 
 		if (working_node->res != NULL &&
 			!S_ISDIR(working_node->res->stat.st_mode)) {
-			return -ENOTDIR;
+			ret = -ENOTDIR;
+			goto cleanup;
 		}
 
 		struct vfs_node *found_node = NULL;
@@ -169,33 +184,117 @@ int vfs_path_to_node(struct vfs_node *root_node, struct vfs_node *cwd_node,
 		mutex_release(&working_node->lock);
 
 		if (found_node != NULL) {
-			if (is_last && (flags & O_CREAT) && (flags & O_EXCL)) {
-				return -EEXIST;
+			if (is_last && !has_slash && (flags & O_CREAT) &&
+				(flags & O_EXCL)) {
+				ret = -EEXIST;
+				goto cleanup;
 			}
+
+			bool is_symlink = found_node->res != NULL &&
+							  S_ISLNK(found_node->res->stat.st_mode);
+			bool should_follow =
+				is_symlink && (!is_last || has_slash || !(flags & O_NOFOLLOW));
+
+			if (should_follow) {
+				if (symlink_depth >= SYMLINK_DEPTH) {
+					ret = -ELOOP;
+					goto cleanup;
+				}
+				symlink_depth++;
+
+				if (found_node->res->ops.readlink == NULL) {
+					ret = -EINVAL;
+					goto cleanup;
+				}
+
+				if (path_buf == NULL) {
+					path_buf = kmalloc(VFS_PATH_MAX, 'HTAP');
+					target_buf = kmalloc(VFS_PATH_MAX, 'HTAP');
+					if (path_buf == NULL || target_buf == NULL) {
+						ret = -ENOMEM;
+						goto cleanup;
+					}
+				}
+
+				ssize_t target_len = found_node->res->ops.readlink(
+					found_node->res, target_buf, VFS_PATH_MAX - 1);
+				if (target_len < 0) {
+					ret = (int)target_len;
+					goto cleanup;
+				}
+				if (target_len == 0) {
+					ret = -ENOENT;
+					goto cleanup;
+				}
+
+				size_t rem_len = strlen(next_path);
+				size_t prefix_len = (size_t)target_len + (has_slash ? 1 : 0);
+				if (prefix_len + rem_len + 1 > VFS_PATH_MAX) {
+					ret = -ENAMETOOLONG;
+					goto cleanup;
+				}
+
+				memmove(path_buf + prefix_len, next_path, rem_len + 1);
+				memcpy(path_buf, target_buf, (size_t)target_len);
+				if (has_slash) {
+					path_buf[target_len] = '/';
+				}
+
+				working_path = path_buf;
+				if (working_path[0] == '/') {
+					working_node = vfs_resolve_mount(root_node);
+					while (*working_path == '/') {
+						working_path++;
+					}
+				}
+				continue;
+			}
+
 			working_node = vfs_resolve_mount(found_node);
+
+			if (has_slash && working_node->res != NULL &&
+				!S_ISDIR(working_node->res->stat.st_mode)) {
+				ret = -ENOTDIR;
+				goto cleanup;
+			}
 			continue;
 		}
 
 		if (is_last && (flags & O_CREAT)) {
+			if (has_slash && !S_ISDIR(mode)) {
+				ret = -EISDIR;
+				goto cleanup;
+			}
 			if (working_node->fs == NULL || working_node->fs->create == NULL) {
-				return -EROFS;
+				ret = -EROFS;
+				goto cleanup;
 			}
 
 			found_node = working_node->fs->create(working_node->fs,
 												  working_node, temp, mode);
 			if (found_node == NULL) {
-				return -ENOMEM;
+				ret = -ENOMEM;
+				goto cleanup;
 			}
 
 			working_node = found_node;
 			continue;
 		}
 
-		return -ENOENT;
+		ret = -ENOENT;
+		goto cleanup;
 	}
 
 	*node = working_node;
-	return 0;
+
+cleanup:
+	if (path_buf != NULL) {
+		kfree(path_buf, 'HTAP');
+	}
+	if (target_buf != NULL) {
+		kfree(target_buf, 'HTAP');
+	}
+	return ret;
 }
 
 static int vfs_node_to_absolute_path(struct vfs_node *node, char *path,
@@ -394,6 +493,156 @@ int vfs_open(struct vfs_node *root_node, struct vfs_node *cwd_node,
 	return 0;
 }
 
+static char *vfs_get_name_from_path(const char *path) {
+	char *end = path;
+	while (*end++)
+		;
+
+	while (end != path) {
+		if (*end == '/') {
+			return end + 1;
+		}
+		end--;
+	}
+
+	return path;
+}
+
+static int vfs_resolve_parent(struct vfs_node *root_node,
+							  struct vfs_node *cwd_node, const char *path,
+							  struct vfs_node **parent_out, char *name_out,
+							  size_t name_cap) {
+	if (path == NULL || parent_out == NULL || name_out == NULL) {
+		return -EFAULT;
+	}
+
+	if (root_node == NULL) {
+		root_node = vfs_root;
+	}
+	if (cwd_node == NULL) {
+		cwd_node = root_node;
+	}
+
+	size_t len = strlen(path);
+	if (len == 0) {
+		return -ENOENT;
+	}
+
+	// Trailing slash is invalid for creating a symlink
+	if (path[len - 1] == '/') {
+		return -EEXIST;
+	}
+
+	const char *base_name = vfs_get_name_from_path(path);
+	size_t base_len = (size_t)(path + len - base_name);
+	if (base_len == 0 || strcmp(base_name, ".") == 0 ||
+		strcmp(base_name, "..") == 0) {
+		return -EINVAL;
+	}
+	if (base_len >= name_cap) {
+		return -ENAMETOOLONG;
+	}
+	memcpy(name_out, base_name, base_len + 1);
+
+	struct vfs_node *parent = NULL;
+
+	if (base_name == path) {
+		parent = vfs_resolve_mount(cwd_node);
+	} else {
+		size_t dir_len = base_name - path;
+		while (dir_len > 0 && path[dir_len - 1] == '/') {
+			dir_len--;
+		}
+
+		if (dir_len == 0) {
+			parent = vfs_resolve_mount(root_node);
+		} else {
+			char *dir_path = kmalloc(dir_len + 1, 'HTAP');
+			if (dir_path == NULL) {
+				return -ENOMEM;
+			}
+			memcpy(dir_path, path, dir_len);
+			dir_path[dir_len] = '\0';
+
+			int ret =
+				vfs_path_to_node(root_node, cwd_node, dir_path, 0, 0, &parent);
+			kfree(dir_path, 'HTAP');
+			if (ret < 0) {
+				return ret;
+			}
+		}
+	}
+
+	if (parent == NULL) {
+		return -ENOENT;
+	}
+	if (parent->res != NULL && !S_ISDIR(parent->res->stat.st_mode)) {
+		return -ENOTDIR;
+	}
+
+	*parent_out = parent;
+	return 0;
+}
+
+int vfs_symlink(struct vfs_node *root_node, struct vfs_node *cwd_node,
+				const char *target, const char *link_path) {
+	if (target == NULL || link_path == NULL) {
+		return -EFAULT;
+	}
+	if (target[0] == '\0') {
+		return -ENOENT;
+	}
+
+	struct vfs_node *parent = NULL;
+	char name[256];
+	int ret = vfs_resolve_parent(root_node, cwd_node, link_path, &parent, name,
+								 sizeof(name));
+	if (ret < 0) {
+		return ret;
+	}
+
+	if (parent->res == NULL || !S_ISDIR(parent->res->stat.st_mode)) {
+		return -ENOTDIR;
+	}
+	if (parent->fs == NULL || parent->fs->symlink == NULL) {
+		return -EROFS;
+	}
+
+	mutex_acquire(&parent->lock);
+	LLIST_FOR_EACH_SAFE(parent->child_nodes, current, next) {
+		struct vfs_node *child = CONTAINER_OF(current, struct vfs_node, links);
+		if (strcmp(child->name, name) == 0) {
+			mutex_release(&parent->lock);
+			return -EEXIST;
+		}
+	}
+	mutex_release(&parent->lock);
+
+	struct vfs_node *link =
+		parent->fs->symlink(parent->fs, parent, name, target);
+	return link != NULL ? 0 : -ENOMEM;
+}
+
+ssize_t vfs_readlink(struct vfs_node *root_node, struct vfs_node *cwd_node,
+					 const char *path, char *buf, size_t size) {
+	if (path == NULL || buf == NULL) {
+		return -EFAULT;
+	}
+
+	struct vfs_node *node = NULL;
+	int ret = vfs_path_to_node(root_node, cwd_node, path, O_NOFOLLOW, 0, &node);
+	if (ret < 0) {
+		return ret;
+	}
+
+	if (node->res == NULL || !S_ISLNK(node->res->stat.st_mode) ||
+		node->res->ops.readlink == NULL) {
+		return -EINVAL;
+	}
+
+	return node->res->ops.readlink(node->res, buf, size);
+}
+
 int vfs_close(struct resource_handle *handle) {
 	if (handle == NULL) {
 		return -EBADF;
@@ -568,7 +817,8 @@ int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
 
-	if (!virt_validate_pointer(running_proc->addr_space, pathname, 256)) {
+	if (!virt_validate_pointer(running_proc->addr_space, pathname,
+							   VFS_PATH_MAX)) {
 		return -EFAULT;
 	}
 
@@ -633,7 +883,7 @@ int syscall_statat(void *ctx, int dir_fd, const char *path, int flags,
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
 
-	if (!virt_validate_pointer(running_proc->addr_space, path, 256)) {
+	if (!virt_validate_pointer(running_proc->addr_space, path, VFS_PATH_MAX)) {
 		return -EFAULT;
 	}
 
@@ -675,7 +925,9 @@ int syscall_statat(void *ctx, int dir_fd, const char *path, int flags,
 		return ret;
 	}
 
+	mutex_acquire(&node->res->lock);
 	*statbuf = node->res->stat;
+	mutex_release(&node->res->lock);
 	return ret;
 }
 
@@ -748,7 +1000,7 @@ ssize_t syscall_ioctl(void *ctx, int fd, int request, uintptr_t arg) {
 
 int syscall_fstat(void *ctx, int fd, struct stat *statbuf) {
 	(void)ctx;
-	
+
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
 
@@ -762,7 +1014,9 @@ int syscall_fstat(void *ctx, int fd, struct stat *statbuf) {
 		return -EBADF;
 	}
 
+	mutex_acquire(&handle->res->lock);
 	*statbuf = handle->res->stat;
+	mutex_release(&handle->res->lock);
 	return 0;
 }
 

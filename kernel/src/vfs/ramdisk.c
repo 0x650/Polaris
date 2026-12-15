@@ -66,6 +66,12 @@ void ramdisk_load(void *ramdisk, size_t length) {
 				break;
 			}
 			case TAR_FILE_TYPE_SYMLINK:
+				ret = vfs_symlink(NULL, NULL, link_name, name);
+				if (ret < 0) {
+					kprintf(
+						"ramdisk: Failed to create symlink %s -> %s: %d\r\n",
+						name, link_name, ret);
+				}
 				break;
 			case TAR_FILE_TYPE_GNU_LONG_PATH:
 				name_override = (void *)current_file + 512;

@@ -18,6 +18,7 @@ struct tmpfs_filesystem {
 
 struct tmpfs_resource {
 	struct resource res;
+	char *symlink_target;
 };
 
 static ssize_t tmpfs_read(struct resource *this, void *buffer, size_t length,
@@ -112,6 +113,18 @@ static ssize_t tmpfs_write(struct resource *this, const void *buffer,
 	return (ssize_t)written;
 }
 
+static ssize_t tmpfs_readlink(struct resource *this, char *buf, size_t size) {
+	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
+	if (tmp->symlink_target == NULL) {
+		return -EINVAL;
+	}
+
+	size_t len = strlen(tmp->symlink_target);
+	size_t to_copy = len < size ? len : size;
+	memcpy(buf, tmp->symlink_target, to_copy);
+	return (ssize_t)to_copy;
+}
+
 static struct page *tmpfs_get_page(struct resource *this, int flags,
 								   size_t page_idx) {
 	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
@@ -126,6 +139,11 @@ static void tmpfs_destroy(struct resource *this) {
 	mutex_acquire(&this->lock);
 
 	pa_destroy(this->pc.pages, true);
+
+	if (tmp->symlink_target != NULL) {
+		kfree(tmp->symlink_target, 'LMYS');
+		tmp->symlink_target = NULL;
+	}
 
 	mutex_release(&this->lock);
 }
@@ -155,6 +173,7 @@ static struct vfs_node *tmpfs_create(struct vfs_filesystem *fs,
 		tmp_res->res.ops.write = tmpfs_write;
 		tmp_res->res.ops.get_page = tmpfs_get_page;
 		tmp_res->res.ops.destroy = tmpfs_destroy;
+		tmp_res->res.ops.readlink = tmpfs_readlink;
 	}
 
 	struct vfs_node *node = vfs_create_node(name, parent);
@@ -180,6 +199,50 @@ static struct vfs_node *tmpfs_create(struct vfs_filesystem *fs,
 	return node;
 }
 
+static struct vfs_node *tmpfs_symlink(struct vfs_filesystem *fs,
+									  struct vfs_node *parent, const char *name,
+									  const char *target) {
+	struct tmpfs_filesystem *tmpfs = (struct tmpfs_filesystem *)fs;
+
+	size_t target_len = strlen(target);
+	char *target_copy = kmalloc(target_len + 1, 'LMYS');
+	if (target_copy == NULL) {
+		return NULL;
+	}
+	memcpy(target_copy, target, target_len + 1);
+
+	struct tmpfs_resource *tmp_res =
+		resource_create(sizeof(struct tmpfs_resource), 'RFMT');
+	if (tmp_res == NULL) {
+		kfree(target_copy, 'LMYS');
+		return NULL;
+	}
+
+	tmp_res->symlink_target = target_copy;
+	tmp_res->res.ops.readlink = tmpfs_readlink;
+	tmp_res->res.ops.destroy = tmpfs_destroy;
+
+	struct vfs_node *node = vfs_create_node(name, parent);
+	if (node == NULL) {
+		kfree(target_copy, 'LMYS');
+		kfree(tmp_res, 'RFMT');
+		return NULL;
+	}
+
+	tmp_res->res.node = node;
+	tmp_res->res.stat.st_dev = tmpfs->dev_id;
+	tmp_res->res.stat.st_ino =
+		__atomic_add_fetch(&tmpfs->next_ino, 1, __ATOMIC_SEQ_CST);
+	tmp_res->res.stat.st_mode = S_IFLNK | 0777;
+	tmp_res->res.stat.st_size = target_len;
+	tmp_res->res.stat.st_nlink = 1;
+	tmp_res->res.stat.st_blksize = PAGE_SIZE;
+
+	node->res = &tmp_res->res;
+	node->fs = fs;
+	return node;
+}
+
 static int tmpfs_mount(struct vfs_node *parent, const char *name,
 					   struct vfs_node **out) {
 	struct tmpfs_filesystem *tmpfs =
@@ -190,6 +253,7 @@ static int tmpfs_mount(struct vfs_node *parent, const char *name,
 
 	memzero(tmpfs, sizeof(struct tmpfs_filesystem));
 	tmpfs->fs.create = tmpfs_create;
+	tmpfs->fs.symlink = tmpfs_symlink;
 	tmpfs->dev_id = resource_create_dev_id();
 	tmpfs->next_ino = 1;
 

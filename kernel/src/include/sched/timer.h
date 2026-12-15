@@ -22,6 +22,17 @@ struct timer {
 
 extern uint64_t time_at_boot;
 
+#define ONE_SECOND_IN_NS 1000000000
+
+static inline uint64_t timer_timespec_to_time(struct timespec *ts) {
+	return ts->tv_nsec + ts->tv_sec * ONE_SECOND_IN_NS;
+}
+
+static inline void timer_time_to_timespec(uint64_t time, struct timespec *ts) {
+	ts->tv_sec = time / ONE_SECOND_IN_NS;
+	ts->tv_nsec = time % ONE_SECOND_IN_NS;
+}
+
 void timer_process_queue(void);
 int timer_register_callback(struct timespec *expiry_time,
 							void (*callback)(struct timer *, void *ctx),
