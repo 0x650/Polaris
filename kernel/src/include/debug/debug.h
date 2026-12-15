@@ -2,8 +2,11 @@
 #define DEBUG_H
 
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+extern bool print_to_fb;
 
 void kprintf(const char *fmt, ...);
 void panic_(const char *filename, int line, uintptr_t ip, uintptr_t bp,

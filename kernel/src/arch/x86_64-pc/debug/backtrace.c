@@ -13,7 +13,7 @@ void backtrace(uintptr_t ip, uintptr_t bp) {
 		elf_get_kernel_symbol_name_from_address((uint64_t)ip, &f_off);
 
 	if (f != NULL) {
-		printf_("Crashed at %p: <%s+%x>\n", ip, f, f_off);
+		printf_("Crashed at %p: <%s+%x>\r\n", ip, f, f_off);
 	} else {
 		printf_("Crashed at %p\n", ip);
 	}
@@ -26,7 +26,7 @@ void backtrace(uintptr_t ip, uintptr_t bp) {
 	if (rbp == NULL || (uintptr_t)rbp < MEM_PHYS_OFFSET)
 		return;
 
-	printf_("Stack trace:\n");
+	printf_("Stack trace:\r\n");
 	for (;;) {
 		uintptr_t *old_rbp = (uintptr_t *)rbp[0];
 		uintptr_t *rip = (uintptr_t *)rbp[1];
@@ -37,14 +37,14 @@ void backtrace(uintptr_t ip, uintptr_t bp) {
 
 		f = elf_get_kernel_symbol_name_from_address((uint64_t)rip, &f_off);
 		if (f != NULL) {
-			printf_("\t%p: <%s+%x>\n", rip, f, f_off);
+			printf_("\t%p: <%s+%x>\r\n", rip, f, f_off);
 		} else {
-			printf_("\t%p\n", rip);
+			printf_("\t%p\r\n", rip);
 		}
 
 		rbp = old_rbp;
 	}
 
-	printf_("Kernel base: %p Mem phys base: %p\n", KERNEL_BASE,
+	printf_("Kernel base: %p Mem phys base: %p\r\n", KERNEL_BASE,
 			MEM_PHYS_OFFSET);
 }

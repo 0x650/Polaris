@@ -10,6 +10,8 @@
 #include <stdarg.h>
 #include <sys/prcb.h>
 
+bool print_to_fb = true;
+
 static struct spinlock print_lock = {0};
 
 void kprintf(const char *fmt, ...) {
@@ -38,6 +40,7 @@ void panic_(const char *filename, int line, uintptr_t ip, uintptr_t bp,
 	spinlock_release(&print_lock);
 
 	is_in_panic = true;
+	print_to_fb = true;
 
 	spinlock_acquire(&print_lock);
 
@@ -85,5 +88,10 @@ void panic_(const char *filename, int line, uintptr_t ip, uintptr_t bp,
 
 void syscall_debug(void *ctx, const char *string) {
 	(void)ctx;
-	kprintf("%s", string);
+	size_t len = strlen(string);
+	if (string[len - 1] == '\n' || string[len - 2] == '\n') {
+		kprintf("%s", string);
+	} else {
+		kprintf("%s\r\n", string);
+	}
 }

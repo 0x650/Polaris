@@ -46,6 +46,11 @@ clone_repo_commit \
     limine-protocol \
     877c2d4c50e170575f8b8e7fbf7b8fa89b1dc157
 
+  clone_repo_commit \
+      https://github.com/Mintsuki/Flanterm.git \
+      src/dev/fb/flanterm \
+      af9ee5487a193d41a25f79adce29f8541449b8b0
+
 touch .deps-obtained
 
 printf "\nDependencies obtained successfully.\n"
