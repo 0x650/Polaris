@@ -53,8 +53,6 @@ void kernel_main(struct handover *handover) {
 
 	ramdisk_load(handover->ramdisk_address, handover->ramdisk_size);
 
-	vfs_dump_node(NULL);
-
 	struct address_space *init_address_space = virt_new_address_space();
 	if (init_address_space == NULL) {
 		PANIC("Failed to create init process address space\r\n");
@@ -100,7 +98,7 @@ void kernel_main(struct handover *handover) {
 		struct auxval ld_auxv = {0};
 		ret = vfs_open(NULL, NULL, ld_path, O_RDONLY, 0, &handle);
 		if (ret < 0) {
-			PANIC("Failed to find init binary loader");
+			PANIC("Failed to find init binary loader %s", ld_path);
 		}
 
 		ret = elf_load_user_binary(init_address_space, handle->res, &init_auxv,

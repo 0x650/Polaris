@@ -65,6 +65,8 @@ void ramdisk_load(void *ramdisk, size_t length) {
 				}
 				break;
 			}
+			case TAR_FILE_TYPE_SYMLINK:
+				break;
 			case TAR_FILE_TYPE_GNU_LONG_PATH:
 				name_override = (void *)current_file + 512;
 				name_override[size] = 0;

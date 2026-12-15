@@ -1,8 +1,14 @@
 #ifndef RESOURCE_H
 #define RESOURCE_H
 
+#if defined(__polaris__)
 #include <abi-bits/fcntl.h>
 #include <abi-bits/seek-whence.h>
+#elif defined(__linux__)
+#include <fcntl.h>
+#else
+#error "Fix this"
+#endif
 #include <locks/mutex.h>
 #include <mm/pa.h>
 #include <sys/stat.h>
