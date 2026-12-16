@@ -2,6 +2,7 @@
 #include <klibc/mem.h>
 #include <mm/phys.h>
 #include <mm/virt.h>
+#include <sched/event.h>
 #include <sched/sched.h>
 
 struct page *phys_pfn_database = NULL;
@@ -9,12 +10,16 @@ struct page *phys_pfn_database = NULL;
 struct page_list phys_free_pages_list = {0};
 struct page_list phys_zeroed_pages_list = {0};
 
+static struct event zero_page_event = {0};
+
+#define ZEROED_PAGE_THRESHOLD 30
+
 void phys_zero_page_thread(void) {
 	for (;;) {
 		if (__atomic_load_n(&phys_zeroed_pages_list.count, __ATOMIC_RELAXED) >
-			25) {
-			sched_yield();
-			continue;
+			ZEROED_PAGE_THRESHOLD) {
+			event_reset(&zero_page_event);
+			event_wait(&zero_page_event);
 		}
 
 		spinlock_acquire(&phys_free_pages_list.lock);
@@ -27,7 +32,6 @@ void phys_zero_page_thread(void) {
 		spinlock_release(&phys_free_pages_list.lock);
 
 		if (entry == NULL) {
-			sched_yield();
 			continue;
 		}
 
@@ -42,8 +46,6 @@ void phys_zero_page_thread(void) {
 		phys_zeroed_pages_list.count++;
 
 		spinlock_release(&phys_zeroed_pages_list.lock);
-
-		sched_yield();
 	}
 }
 
@@ -83,6 +85,7 @@ uint64_t phys_alloc_zeroed(enum page_usage usage, bool *zeroed) {
 	if (__atomic_load_n(&try_from->count, __ATOMIC_RELAXED) == 0) {
 		try_from = &phys_free_pages_list;
 		*zeroed = false;
+		event_trigger(&zero_page_event);
 	}
 
 	if (__atomic_load_n(&try_from->count, __ATOMIC_RELAXED) == 0) {
