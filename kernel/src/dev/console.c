@@ -1,7 +1,9 @@
-#include "fb/flanterm/src/flanterm.h"
+#include "sched/process.h"
+
 #include <debug/debug.h>
 #include <dev/fb.h>
 #include <errno.h>
+#include <mm/virt.h>
 #include <termios.h>
 #include <vfs/devtmpfs.h>
 #include <vfs/resource.h>
@@ -39,32 +41,39 @@ static ssize_t console_write(struct resource *this, const void *buffer,
 
 static int console_ioctl(struct resource *this, uint64_t op, uintptr_t arg) {
 	ssize_t ret = 0;
+	struct process *running_proc = sched_get_running_thread()->mother_proc;
 	mutex_acquire(&this->lock);
 	switch (op) {
 		case TCGETS: {
 			struct termios *t = (void *)arg;
-			if (t)
-				*t = console->term;
+			if (!virt_validate_pointer(running_proc->addr_space, t,
+									   sizeof(struct termios))) {
+				return -EFAULT;
+			}
+			*t = console->term;
 			break;
 		}
 		case TCSETS:
 		case TCSETSW:
 		case TCSETSF: {
 			struct termios *t = (void *)arg;
-			if (t)
-				console->term = *t;
+			if (!virt_validate_pointer(running_proc->addr_space, t,
+									   sizeof(struct termios))) {
+				return -EFAULT;
+			}
+			console->term = *t;
 			break;
 		}
 		case TIOCGWINSZ: {
 			struct winsize *w = (void *)arg;
-			if (w) {
-				w->ws_row = fb.rows;
-				w->ws_col = fb.cols;
-				w->ws_xpixel = fb.width;
-				w->ws_ypixel = fb.height;
-			} else {
-				ret = -EINVAL;
+			if (!virt_validate_pointer(running_proc->addr_space, w,
+									   sizeof(struct winsize))) {
+				return -EFAULT;
 			}
+			w->ws_row = fb.rows;
+			w->ws_col = fb.cols;
+			w->ws_xpixel = fb.width;
+			w->ws_ypixel = fb.height;
 			break;
 		}
 		default:

@@ -115,7 +115,7 @@ void sched_wake_up_wait_queue(struct wait_queue *queue) {
 		spinlock_acquire(&thrd->lock);
 		if (thrd->state == THREAD_TERMINATED) {
 			spinlock_release(&thrd->lock);
-			thread_destroy_context(thrd);
+			thread_destroy(thrd);
 			continue;
 		}
 		thrd->state = THREAD_READY;
@@ -130,7 +130,7 @@ void sched_wake_up_thread_in_wait_queue(struct wait_queue *queue,
 	spinlock_acquire(&thrd->lock);
 	if (thrd->state == THREAD_TERMINATED) {
 		spinlock_release(&thrd->lock);
-		thread_destroy_context(thrd);
+		thread_destroy(thrd);
 		return;
 	}
 	thrd->state = THREAD_READY;
@@ -160,7 +160,7 @@ void sched_pop_thread_in_wait_queue(struct wait_queue *queue) {
 		spinlock_acquire(&thrd->lock);
 		if (thrd->state == THREAD_TERMINATED) {
 			spinlock_release(&thrd->lock);
-			thread_destroy_context(thrd);
+			thread_destroy(thrd);
 			continue;
 		}
 		thrd->state = THREAD_READY;

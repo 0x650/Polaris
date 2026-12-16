@@ -70,7 +70,7 @@ static ssize_t full_write(struct resource *this, const void *buffer,
 
 void streams_init(void) {
 	struct resource *null_dev =
-		resource_create(sizeof(struct resource), 'lluN');
+		resource_create(sizeof(struct resource), 'LLUN');
 	null_dev->ops.write = null_write;
 	null_dev->ops.read = null_read;
 
@@ -82,7 +82,7 @@ void streams_init(void) {
 	resource_unref(null_dev);
 
 	struct resource *zero_dev =
-		resource_create(sizeof(struct resource), 'oreZ');
+		resource_create(sizeof(struct resource), 'OREZ');
 	zero_dev->ops.write = zero_write;
 	zero_dev->ops.read = zero_read;
 
@@ -94,7 +94,7 @@ void streams_init(void) {
 	resource_unref(zero_dev);
 
 	struct resource *full_dev =
-		resource_create(sizeof(struct resource), 'lluF');
+		resource_create(sizeof(struct resource), 'LLUF');
 	full_dev->ops.write = full_write;
 	full_dev->ops.read = full_read;
 

@@ -37,7 +37,7 @@ void timer_tick_handler(registers_t *r) {
 										   running_thread);
 				break;
 			case THREAD_TERMINATED:
-				thread_destroy_context(running_thread);
+				thread_destroy(running_thread);
 				running_thread = NULL;
 				break;
 			case THREAD_SLEEPING:

@@ -132,7 +132,7 @@ struct thread *thread_new_idle(void) {
 	return thrd;
 }
 
-void thread_destroy_context(struct thread *thrd) {
+void thread_destroy(struct thread *thrd) {
 	kfree((void *)thrd->kernel_stack_base, 'KATS');
 	kfree(thrd, 'DRHT');
 }

@@ -13,8 +13,26 @@ struct devtmpfs_filesystem {
 	ino_t next_ino;
 };
 
+struct devtmpfs_resource {
+	struct resource res;
+	char *symlink_target;
+};
+
 static struct devtmpfs_filesystem devtmpfs = {0};
 static struct vfs_node *devtmpfs_root = NULL;
+
+static ssize_t devtmpfs_readlink(struct resource *this, char *buf,
+								 size_t size) {
+	struct devtmpfs_resource *d = (struct devtmpfs_resource *)this;
+	if (d->symlink_target == NULL) {
+		return -EINVAL;
+	}
+
+	size_t len = strlen(d->symlink_target);
+	size_t to_copy = len < size ? len : size;
+	memcpy(buf, d->symlink_target, to_copy);
+	return (ssize_t)to_copy;
+}
 
 static struct vfs_node *devtmpfs_create(struct vfs_filesystem *fs,
 										struct vfs_node *parent,
@@ -23,7 +41,8 @@ static struct vfs_node *devtmpfs_create(struct vfs_filesystem *fs,
 		return NULL;
 	}
 
-	struct resource *dir_res = resource_create(sizeof(struct resource), 'RDVD');
+	struct resource *dir_res =
+		resource_create(sizeof(struct devtmpfs_resource), 'RDVD');
 	if (dir_res == NULL) {
 		return NULL;
 	}
@@ -45,6 +64,49 @@ static struct vfs_node *devtmpfs_create(struct vfs_filesystem *fs,
 	node->res = dir_res;
 	node->fs = fs;
 
+	return node;
+}
+
+static struct vfs_node *devtmpfs_symlink(struct vfs_filesystem *fs,
+										 struct vfs_node *parent,
+										 const char *name, const char *target) {
+	struct devtmpfs_filesystem *devtmpfs = (struct devtmpfs_filesystem *)fs;
+
+	size_t target_len = strlen(target);
+	char *target_copy = kmalloc(target_len + 1, 'LMYS');
+	if (target_copy == NULL) {
+		return NULL;
+	}
+	memcpy(target_copy, target, target_len + 1);
+
+	struct devtmpfs_resource *devtmpfs_res =
+		resource_create(sizeof(struct devtmpfs_resource), 'RDVD');
+	if (devtmpfs_res == NULL) {
+		kfree(target_copy, 'LMYS');
+		return NULL;
+	}
+
+	devtmpfs_res->symlink_target = target_copy;
+	devtmpfs_res->res.ops.readlink = devtmpfs_readlink;
+
+	struct vfs_node *node = vfs_create_node(name, parent);
+	if (node == NULL) {
+		kfree(target_copy, 'LMYS');
+		kfree(devtmpfs_res, 'RDVD');
+		return NULL;
+	}
+
+	devtmpfs_res->res.node = node;
+	devtmpfs_res->res.stat.st_dev = devtmpfs->dev_id;
+	devtmpfs_res->res.stat.st_ino =
+		__atomic_add_fetch(&devtmpfs->next_ino, 1, __ATOMIC_SEQ_CST);
+	devtmpfs_res->res.stat.st_mode = S_IFLNK | 0777;
+	devtmpfs_res->res.stat.st_size = target_len;
+	devtmpfs_res->res.stat.st_nlink = 1;
+	devtmpfs_res->res.stat.st_blksize = PAGE_SIZE;
+
+	node->res = &devtmpfs_res->res;
+	node->fs = fs;
 	return node;
 }
 
@@ -119,6 +181,7 @@ int devtmpfs_remove_device(const char *name) {
 
 void devtmpfs_init(void) {
 	devtmpfs.fs.create = devtmpfs_create;
+	devtmpfs.fs.symlink = devtmpfs_symlink;
 	devtmpfs.dev_id = resource_create_dev_id();
 	devtmpfs.next_ino = 1;
 

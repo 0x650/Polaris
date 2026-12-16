@@ -499,10 +499,9 @@ static char *vfs_get_name_from_path(const char *path) {
 		;
 
 	while (end != path) {
-		if (*end == '/') {
+		if (*(--end) == '/') {
 			return end + 1;
 		}
-		end--;
 	}
 
 	return path;
@@ -534,7 +533,7 @@ static int vfs_resolve_parent(struct vfs_node *root_node,
 	}
 
 	const char *base_name = vfs_get_name_from_path(path);
-	size_t base_len = (size_t)(path + len - base_name);
+	size_t base_len = (size_t)((path + len) - base_name);
 	if (base_len == 0 || strcmp(base_name, ".") == 0 ||
 		strcmp(base_name, "..") == 0) {
 		return -EINVAL;
@@ -594,7 +593,7 @@ int vfs_symlink(struct vfs_node *root_node, struct vfs_node *cwd_node,
 	}
 
 	struct vfs_node *parent = NULL;
-	char name[256];
+	char name[256] = {0};
 	int ret = vfs_resolve_parent(root_node, cwd_node, link_path, &parent, name,
 								 sizeof(name));
 	if (ret < 0) {
@@ -812,13 +811,14 @@ struct resource_handle *vfs_get_handle_for_fd(struct process *proc, int fd) {
 	return handle;
 }
 
+// TODO: This and statat checks string upto 256 bytes but the string could be
+// longer than 256 bytes.
 int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 				   mode_t mode) {
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
 
-	if (!virt_validate_pointer(running_proc->addr_space, pathname,
-							   VFS_PATH_MAX)) {
+	if (!virt_validate_pointer(running_proc->addr_space, pathname, 256)) {
 		return -EFAULT;
 	}
 
@@ -883,7 +883,7 @@ int syscall_statat(void *ctx, int dir_fd, const char *path, int flags,
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
 
-	if (!virt_validate_pointer(running_proc->addr_space, path, VFS_PATH_MAX)) {
+	if (!virt_validate_pointer(running_proc->addr_space, path, 256)) {
 		return -EFAULT;
 	}
 

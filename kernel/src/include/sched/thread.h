@@ -53,7 +53,7 @@ struct thread *thread_new_user_thread_given_context(struct process *mother_proc,
 
 void thread_setup_context(registers_t *regs, bool user, uintptr_t stack_base,
 						  size_t stack_size, uintptr_t pc, uintptr_t arg);
-void thread_destroy_context(struct thread *thrd);
+void thread_destroy(struct thread *thrd);
 
 void thread_exit(void);
 void thread_update_thread_pointer(void);
