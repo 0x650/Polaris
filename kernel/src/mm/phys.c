@@ -112,6 +112,10 @@ void phys_free(uint64_t phys) {
 		PANIC("Freeing a freed page? %p", phys);
 	}
 
+	if (p->usage == PAGE_USAGE_FAKE || p->usage == PAGE_USAGE_RESERVED) {
+		PANIC("Freeing an invalid page? %p", phys);
+	}
+
 	p->reference_count--;
 
 	if (p->reference_count == 0) {

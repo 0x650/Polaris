@@ -32,4 +32,6 @@ void fb_putchar(char c);
 void fb_puts(const char *s);
 void fb_write(const char *s, size_t len);
 
+void fbdev_init(void);
+
 #endif

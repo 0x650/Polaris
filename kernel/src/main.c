@@ -1,6 +1,7 @@
 #include <asm/asm.h>
 #include <debug/debug.h>
 #include <dev/console.h>
+#include <dev/fb.h>
 #include <dev/streams.h>
 #include <errno.h>
 #include <handover.h>
@@ -48,6 +49,7 @@ void kernel_main(struct handover *handover) {
 
 	streams_init();
 	console_init();
+	fbdev_init();
 
 	if (handover->ramdisk_address == NULL || handover->ramdisk_size == 0) {
 		PANIC("No ramdisk was provided\r\n");

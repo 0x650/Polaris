@@ -27,8 +27,7 @@ static ssize_t resource_stub_write(struct resource *this, const void *buffer,
 	return -ENOSYS;
 }
 
-static int resource_stub_ioctl(struct resource *this, uint64_t op,
-							   uintptr_t arg) {
+int resource_stub_ioctl(struct resource *this, uint64_t op, uintptr_t arg) {
 	(void)this;
 	(void)op;
 	(void)arg;

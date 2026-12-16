@@ -76,6 +76,8 @@ struct resource_handle {
 	int flags;
 };
 
+int resource_stub_ioctl(struct resource *this, uint64_t op, uintptr_t arg);
+
 void *resource_create(size_t length, uint32_t tag);
 void resource_ref(struct resource *res);
 void resource_unref(struct resource *res);
