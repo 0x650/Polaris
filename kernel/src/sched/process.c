@@ -91,14 +91,25 @@ void process_terminate(struct process *proc) {
 
 	struct process *parent = proc->parent_proc;
 
+	struct address_space *addr_space = proc->addr_space;
+
 	if (terminating_self) {
 		cli();
 		virt_load_directory(kernel_address_space.directory_base);
+		proc->addr_space = &kernel_address_space;
+		sti();
+	}
+
+	virt_destroy_address_space(addr_space);
+
+	if (terminating_self) {
+		cli();
 	}
 	event_trigger(&proc->termination_event);
 	if (parent != NULL) {
 		event_trigger(&parent->child_termination_event);
 	}
+
 	if (terminating_self) {
 		sched_get_running_thread()->state = THREAD_TERMINATED;
 		sti();
@@ -132,8 +143,6 @@ void process_destroy(struct process *proc) {
 		}
 		mutex_release(&init_process->lock);
 	}
-
-	virt_destroy_address_space(proc->addr_space);
 
 	kfree(proc, 'CORP');
 }
@@ -395,7 +404,7 @@ int syscall_exec(void *ctx, const char *path, char **argv, char **envp) {
 	running_proc->executable_handle = executable_handle;
 
 	cli();
-	
+
 	running_proc->addr_space = new_address_space;
 	virt_load_directory(running_proc->addr_space->directory_base);
 
