@@ -15,7 +15,7 @@ void backtrace(uintptr_t ip, uintptr_t bp) {
 	if (f != NULL) {
 		printf_("Crashed at %p: <%s+%x>\r\n", ip, f, f_off);
 	} else {
-		printf_("Crashed at %p\n", ip);
+		printf_("Crashed at %p\r\n", ip);
 	}
 
 	uintptr_t *rbp = (uintptr_t *)bp;

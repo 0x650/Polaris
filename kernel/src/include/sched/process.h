@@ -43,6 +43,8 @@ struct process {
 	struct vfs_node *cwd_node;
 	struct resource_handle *res_handles[MAX_RESOURCE_HANDLES];
 
+	struct resource_handle *executable_handle;
+
 	llist_node_t p_links;
 	llist_node_t c_links;
 };
@@ -65,7 +67,7 @@ struct process *process_get_child_process_by_pid(struct process *proc,
 int syscall_fork(registers_t *regs);
 void syscall_exit(void *ctx, int status);
 int syscall_waitpid(void *ctx, int pid, int *status, int options);
-int syscall_exec(void *ctx, char **argv, char **envp);
+int syscall_exec(void *ctx, const char *path, char **argv, char **envp);
 int syscall_getpid(void *ctx);
 int syscall_getppid(void *ctx);
 

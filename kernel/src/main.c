@@ -70,27 +70,25 @@ void kernel_main(struct handover *handover) {
 		"/user.elf",	  "/init", "/bin/init", "/usr/bin/init", "/sbin/init",
 		"/usr/sbin/init", "/sh",   "/bin/sh",	"/usr/bin/sh",	 NULL};
 
-	struct resource_handle *handle = NULL;
+	struct resource_handle *init_handle = NULL;
 	for (size_t i = 0; init_paths[i] != NULL; i++) {
-		ret = vfs_open(NULL, NULL, init_paths[i], O_RDONLY, 0, &handle);
+		ret = vfs_open(NULL, NULL, init_paths[i], O_RDONLY, 0, &init_handle);
 		if (ret >= 0) {
 			break;
 		}
 	}
 
-	if (handle == NULL) {
+	if (init_handle == NULL) {
 		PANIC("Failed to find init binary to run");
 	}
 
 	const char *ld_path = NULL;
 
 	struct auxval init_auxv = {0};
-	ret = elf_load_user_binary(init_address_space, handle->res, &init_auxv, 0,
-							   &ld_path);
+	ret = elf_load_user_binary(init_address_space, init_handle->res, &init_auxv,
+							   0, &ld_path);
 
 	uintptr_t entry_point = init_auxv.at_entry;
-
-	vfs_close(handle);
 
 	if (ret < 0) {
 		PANIC("Failed to load init binary: %d", ret);
@@ -98,12 +96,13 @@ void kernel_main(struct handover *handover) {
 
 	if (ld_path != NULL) {
 		struct auxval ld_auxv = {0};
-		ret = vfs_open(NULL, NULL, ld_path, O_RDONLY, 0, &handle);
+		struct resource_handle *ld_handle = NULL;
+		ret = vfs_open(NULL, NULL, ld_path, O_RDONLY, 0, &ld_handle);
 		if (ret < 0) {
 			PANIC("Failed to find init binary loader %s", ld_path);
 		}
 
-		ret = elf_load_user_binary(init_address_space, handle->res, &ld_auxv,
+		ret = elf_load_user_binary(init_address_space, ld_handle->res, &ld_auxv,
 								   0x40000000, &ld_path);
 		if (ret < 0) {
 			PANIC("Failed to load init binary loader");
@@ -113,7 +112,7 @@ void kernel_main(struct handover *handover) {
 
 		entry_point = ld_auxv.at_entry;
 
-		vfs_close(handle);
+		vfs_close(ld_handle);
 	}
 
 	ret = mmap_map_anon_range(init_address_space, VIRT_USER_STACK_ADDRESS,
@@ -124,7 +123,7 @@ void kernel_main(struct handover *handover) {
 	}
 
 	char *argv[] = {"init", NULL};
-	char *envp[] = {"HOME=/", "MLIBC_RTLD_DEBUG=1", NULL};
+	char *envp[] = {"HOME=/", "TERM=linux", NULL};
 
 	uintptr_t sp = 0;
 	ret = virt_setup_stack_for_exec(init_address_space, VIRT_USER_STACK_ADDRESS,
@@ -150,6 +149,8 @@ void kernel_main(struct handover *handover) {
 	init_process->res_handles[0] = console_handle;
 	init_process->res_handles[1] = console_handle;
 	init_process->res_handles[2] = console_handle;
+
+	init_process->executable_handle = init_handle;
 
 	sched_enqueue_new_thread(init_thread);
 

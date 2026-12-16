@@ -23,7 +23,9 @@ void timer_tick_handler(registers_t *r) {
 	timer_process_queue();
 
 	if (running_thread != NULL) {
-		running_thread->registers = *r;
+		if (running_thread->state != THREAD_READY) {
+			running_thread->registers = *r;
+		}
 
 		if (running_thread->state == THREAD_RUNNING) {
 			running_thread->state = THREAD_READY;

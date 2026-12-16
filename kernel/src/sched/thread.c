@@ -154,6 +154,14 @@ void thread_exit(void) {
 int syscall_thread_new(void *ctx, uintptr_t pc, uintptr_t sp) {
 	(void)ctx;
 
+	if (!virt_is_pointer_in_user_range((void *)pc)) {
+		return -EFAULT;
+	}
+
+	if (!virt_is_pointer_in_user_range((void *)sp)) {
+		return -EFAULT;
+	}
+
 	struct thread *thrd = thread_new_user_thread(
 		sched_get_running_thread()->mother_proc, pc, 0, sp, 0);
 
@@ -162,7 +170,7 @@ int syscall_thread_new(void *ctx, uintptr_t pc, uintptr_t sp) {
 	}
 
 	sched_enqueue_new_thread(thrd);
-	return 0;
+	return (int)thrd->tid;
 }
 
 void syscall_thread_exit(void *ctx) {

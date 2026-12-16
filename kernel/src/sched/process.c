@@ -1,8 +1,10 @@
 #include <asm/asm.h>
 #include <debug/debug.h>
 #include <errno.h>
+#include <klibc/elf.h>
 #include <klibc/mem.h>
 #include <mm/alloc.h>
+#include <mm/mmap.h>
 #include <sched/process.h>
 #include <sched/sched.h>
 
@@ -76,6 +78,15 @@ void process_terminate(struct process *proc) {
 		}
 	}
 
+	for (size_t i = 0; i < MAX_RESOURCE_HANDLES; i++) {
+		struct resource_handle *handle = proc->res_handles[i];
+		if (handle != NULL) {
+			vfs_close(handle);
+		}
+	}
+
+	vfs_close(proc->executable_handle);
+
 	mutex_release(&proc->lock);
 
 	struct process *parent = proc->parent_proc;
@@ -120,13 +131,6 @@ void process_destroy(struct process *proc) {
 			child->parent_proc = init_process;
 		}
 		mutex_release(&init_process->lock);
-	}
-
-	for (size_t i = 0; i < MAX_RESOURCE_HANDLES; i++) {
-		struct resource_handle *handle = proc->res_handles[i];
-		if (handle != NULL) {
-			vfs_close(handle);
-		}
 	}
 
 	virt_destroy_address_space(proc->addr_space);
@@ -204,6 +208,14 @@ int syscall_fork(registers_t *regs) {
 		}
 	}
 
+	forked_process->executable_handle =
+		vfs_clone_handle(running_proc->executable_handle);
+
+	if (forked_process->executable_handle == NULL) {
+		process_destroy(forked_process);
+		return -ENOMEM;
+	}
+
 	struct thread *forked_thread =
 		thread_new_user_thread_given_context(forked_process, regs);
 
@@ -215,6 +227,8 @@ int syscall_fork(registers_t *regs) {
 #if defined(__x86_64__)
 	forked_thread->registers.rax = 0;
 #endif
+
+	forked_thread->thread_pointer = running_thread->thread_pointer;
 
 	sched_enqueue_new_thread(forked_thread);
 
@@ -290,8 +304,9 @@ int syscall_waitpid(void *ctx, int pid, int *status, int options) {
 	return ret;
 }
 
-// Not ready yet
-int syscall_exec(void *ctx, char **argv, char **envp) {
+// TODO: This syscall does not currently check if the pointers passed in
+// argv/envp or the path is valid
+int syscall_exec(void *ctx, const char *path, char **argv, char **envp) {
 	(void)ctx;
 
 	struct thread *running_thread = sched_get_running_thread();
@@ -304,12 +319,103 @@ int syscall_exec(void *ctx, char **argv, char **envp) {
 		return -ENOMEM;
 	}
 
+	struct resource_handle *executable_handle = NULL;
+	int ret = vfs_open(running_proc->root_node, running_proc->cwd_node, path,
+					   O_RDONLY, 0, &executable_handle);
+	if (ret < 0) {
+		virt_destroy_address_space(new_address_space);
+		return ret;
+	}
+
+	struct auxval auxv = {0};
+	const char *ld_path = NULL;
+	ret = elf_load_user_binary(new_address_space, executable_handle->res, &auxv,
+							   0, &ld_path);
+
+	if (ret < 0) {
+		vfs_close(executable_handle);
+		virt_destroy_address_space(new_address_space);
+		return ret;
+	}
+
+	uintptr_t entry_point = auxv.at_entry;
+
+	if (ld_path != NULL) {
+		struct auxval ld_auxv = {0};
+		struct resource_handle *ld_handle = NULL;
+		ret = vfs_open(NULL, NULL, ld_path, O_RDONLY, 0, &ld_handle);
+		if (ret < 0) {
+			vfs_close(executable_handle);
+			virt_destroy_address_space(new_address_space);
+			return ret;
+		}
+
+		ret = elf_load_user_binary(new_address_space, ld_handle->res, &ld_auxv,
+								   0x40000000, &ld_path);
+		if (ret < 0) {
+			vfs_close(executable_handle);
+			virt_destroy_address_space(new_address_space);
+			return ret;
+		}
+
+		kfree(ld_path, 'DLFE');
+
+		entry_point = ld_auxv.at_entry;
+
+		vfs_close(ld_handle);
+	}
+
+	ret = mmap_map_anon_range(new_address_space, VIRT_USER_STACK_ADDRESS,
+							  VIRT_USER_STACK_SIZE, PROT_WRITE | PROT_READ,
+							  MAP_PRIVATE, true);
+	if (ret < 0) {
+		vfs_close(executable_handle);
+		virt_destroy_address_space(new_address_space);
+		return ret;
+	}
+
+	uintptr_t sp = 0;
+	ret =
+		virt_setup_stack_for_exec(new_address_space, VIRT_USER_STACK_ADDRESS,
+								  VIRT_USER_STACK_SIZE, argv, envp, &auxv, &sp);
+
+	if (ret < 0) {
+		vfs_close(executable_handle);
+		virt_destroy_address_space(new_address_space);
+		return ret;
+	}
+
+	kfree(running_proc->name, 'NCRP');
+	running_proc->name = kmalloc(strlen(path) + 1, 'NCRP');
+	strcpy(running_proc->name, path);
+
+	struct resource_handle *old_executable_handle =
+		running_proc->executable_handle;
+
+	running_proc->executable_handle = executable_handle;
+
+	cli();
+	
 	running_proc->addr_space = new_address_space;
 	virt_load_directory(running_proc->addr_space->directory_base);
 
+	sti();
+
+	vfs_close(old_executable_handle);
+
 	virt_destroy_address_space(old_address_space);
 
-	return -ENOSYS;
+	cli();
+	running_thread->state = THREAD_READY;
+	thread_setup_context(&running_thread->registers, true, sp, 0, entry_point,
+						 0);
+	sti();
+
+	sched_yield();
+
+	PANIC("Should not reach here if exec was successful");
+
+	return 0;
 }
 
 int syscall_getpid(void *ctx) {
