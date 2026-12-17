@@ -98,3 +98,28 @@ void *krealloc(void *ptr, size_t new_size) {
 
 	return new;
 }
+
+void *kaalloc(size_t size, size_t alignment, uint32_t tag) {
+	size_t length = size;
+	size += sizeof(struct alloc_header);
+	size = ALIGN_UP(size, alignment);
+
+	if (alignment % 0x10 != 0) {
+		return NULL;
+	}
+
+	spinlock_acquire(&kernel_heap_lock);
+
+	struct alloc_header *allocation = tlsf_aalloc(&tlsf_g, alignment, size);
+	if (allocation == NULL) {
+		spinlock_release(&kernel_heap_lock);
+		return NULL;
+	}
+
+	allocation->tag = tag;
+	allocation->length = length;
+
+	spinlock_release(&kernel_heap_lock);
+
+	return allocation + 1;
+}

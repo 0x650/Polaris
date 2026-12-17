@@ -33,6 +33,9 @@ struct thread {
 
 	registers_t registers;
 
+	void *extended_context;
+	size_t extended_context_size;
+
 	struct process *mother_proc;
 
 	void *thread_pointer;
@@ -55,7 +58,13 @@ void thread_setup_context(registers_t *regs, bool user, uintptr_t stack_base,
 						  size_t stack_size, uintptr_t pc, uintptr_t arg);
 void thread_destroy(struct thread *thrd);
 
+int thread_setup_extended_context(struct thread *thrd);
+void thread_save_extended_context(struct thread *thrd);
+void thread_restore_extended_context(struct thread *thrd);
+void thread_destroy_extended_context(struct thread *thrd);
+
 void thread_exit(void);
+
 void thread_update_thread_pointer(void);
 
 int syscall_thread_new(void *ctx, uintptr_t pc, uintptr_t sp);

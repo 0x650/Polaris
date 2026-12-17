@@ -25,6 +25,7 @@ void timer_tick_handler(registers_t *r) {
 	if (running_thread != NULL) {
 		if (running_thread->state != THREAD_READY) {
 			running_thread->registers = *r;
+			thread_save_extended_context(running_thread);
 		}
 
 		if (running_thread->state == THREAD_RUNNING) {
@@ -84,6 +85,7 @@ void timer_tick_handler(registers_t *r) {
 	running_thread->last_scheduled_at = timer_get_ns();
 
 	*r = running_thread->registers;
+	thread_restore_extended_context(running_thread);
 
 	apic_eoi();
 }

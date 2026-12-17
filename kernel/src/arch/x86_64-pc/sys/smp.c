@@ -281,7 +281,7 @@ void thread_save_extended_context(struct thread *thrd) {
 					   : fxsave(thrd->extended_context);
 }
 
-void thread_load_extended_context(struct thread *thrd) {
+void thread_restore_extended_context(struct thread *thrd) {
 	if (thrd->extended_context == NULL) {
 		return;
 	}

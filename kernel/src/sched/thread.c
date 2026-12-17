@@ -55,7 +55,13 @@ struct thread *thread_new_user_thread(struct process *mother_proc, uintptr_t pc,
 		return NULL;
 	}
 
-	thrd->stack_base = thrd->kernel_stack_base;
+	if (thread_setup_extended_context(thrd) < 0) {
+		kfree((void *)thrd->kernel_stack_base, 'DRHT');
+		kfree(thrd, 'DRHT');
+		return NULL;
+	}
+
+	thrd->stack_base = stack_base;
 
 	thrd->tid = __atomic_add_fetch(&thread_id, 1, __ATOMIC_SEQ_CST);
 	thrd->state = THREAD_READY;
@@ -88,7 +94,11 @@ struct thread *thread_new_user_thread_given_context(struct process *mother_proc,
 		return NULL;
 	}
 
-	thrd->stack_base = thrd->kernel_stack_base;
+	if (thread_setup_extended_context(thrd) < 0) {
+		kfree((void *)thrd->kernel_stack_base, 'DRHT');
+		kfree(thrd, 'DRHT');
+		return NULL;
+	}
 
 	thrd->tid = __atomic_add_fetch(&thread_id, 1, __ATOMIC_SEQ_CST);
 	thrd->state = THREAD_READY;
@@ -134,6 +144,7 @@ struct thread *thread_new_idle(void) {
 
 void thread_destroy(struct thread *thrd) {
 	kfree((void *)thrd->kernel_stack_base, 'KATS');
+	thread_destroy_extended_context(thrd);
 	kfree(thrd, 'DRHT');
 }
 
@@ -168,6 +179,8 @@ int syscall_thread_new(void *ctx, uintptr_t pc, uintptr_t sp) {
 	if (thrd == NULL) {
 		return -ENOMEM;
 	}
+
+	thrd->stack_base = sp;
 
 	sched_enqueue_new_thread(thrd);
 	return (int)thrd->tid;

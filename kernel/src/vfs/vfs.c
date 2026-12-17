@@ -811,16 +811,11 @@ struct resource_handle *vfs_get_handle_for_fd(struct process *proc, int fd) {
 	return handle;
 }
 
-// TODO: This and statat checks string upto 256 bytes but the string could be
-// longer than 256 bytes.
+// TODO: Add validate pointer checks for paths and other c strings passed to us.
 int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 				   mode_t mode) {
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
-
-	if (!virt_validate_pointer(running_proc->addr_space, pathname, 256)) {
-		return -EFAULT;
-	}
 
 	struct vfs_node *root = running_proc->root_node;
 	struct vfs_node *base = NULL;
@@ -882,10 +877,6 @@ int syscall_statat(void *ctx, int dir_fd, const char *path, int flags,
 				   struct stat *statbuf) {
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
-
-	if (!virt_validate_pointer(running_proc->addr_space, path, 256)) {
-		return -EFAULT;
-	}
 
 	if (!virt_validate_pointer(running_proc->addr_space, statbuf,
 							   sizeof(struct stat))) {

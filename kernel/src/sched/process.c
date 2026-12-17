@@ -233,6 +233,7 @@ int syscall_fork(registers_t *regs) {
 		return -ENOMEM;
 	}
 
+	thread_save_extended_context(forked_thread);
 #if defined(__x86_64__)
 	forked_thread->registers.rax = 0;
 #endif
