@@ -249,4 +249,34 @@ static inline bool cpuid(uint32_t leaf, uint32_t subleaf, uint32_t *eax,
 	return true;
 }
 
+static inline void xsave(void *ctx) {
+	asm volatile("xsave [%0]" ::"r"(ctx), "a"(0xFFFFFFFF), "d"(0xFFFFFFFF)
+				 : "memory");
+}
+
+static inline void xrstor(void *ctx) {
+	asm volatile("xrstor [%0]" ::"r"(ctx), "a"(0xFFFFFFFF), "d"(0xFFFFFFFF)
+				 : "memory");
+}
+
+static inline void fxsave(void *ctx) {
+	asm volatile("fxsave [%0]" ::"r"(ctx) : "memory");
+}
+
+static inline void fxrstor(const void *ctx) {
+	asm volatile("fxrstor [%0]" ::"r"(ctx) : "memory");
+}
+
+static inline void wrxcr(uint32_t reg, uint64_t val) {
+	uint32_t eax = val;
+	uint32_t edx = val >> 32;
+	asm volatile("xsetbv" ::"a"(eax), "d"(edx), "c"(reg) : "memory");
+}
+
+static inline uint64_t rdxcr(uint32_t reg) {
+	uint32_t eax, edx;
+	asm volatile("xgetbv" : "=a"(eax), "=d"(edx) : "c"(reg));
+	return ((uint64_t)edx << 32) | eax;
+}
+
 #endif

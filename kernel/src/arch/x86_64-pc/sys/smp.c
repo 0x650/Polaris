@@ -1,5 +1,6 @@
 #include <asm/asm.h>
 #include <debug/debug.h>
+#include <errno.h>
 #include <klibc/mem.h>
 #include <limine.h>
 #include <mm/alloc.h>
@@ -21,6 +22,9 @@ static size_t processor_count = 0;
 static struct spinlock smp_lock = {0};
 
 void syscall_entry(void);
+
+static size_t extended_context_size = 512;
+static bool using_xsave = false;
 
 static void smp_cpu_init(struct limine_mp_info *mp_info) {
 	cli();
@@ -52,6 +56,64 @@ static void smp_cpu_init(struct limine_mp_info *mp_info) {
 	cr4 = read_cr("4");
 	cr4 |= CR4_OSFXSR | CR4_OSXMMEXCPT;
 	write_cr("4", cr4);
+
+	uint32_t a = 0, b = 0, c = 0, d = 0;
+
+	if (cpuid(7, 0, &a, &b, &c, &d)) {
+		cr4 = read_cr("4");
+
+		// Not enabling SMAP since there are places where we intentionally read
+		// and write to userspace pointers directly (After validating of
+		// course).
+
+		// TODO: virt_user_copy_(to/from) helper functions where we temporarily
+		// disable SMAP?
+
+		if (b & CPUID_7B_SMEP) {
+			cr4 |= CR4_SMEP;
+		}
+
+		if (c & CPUID_7C_UMIP) {
+			cr4 |= CR4_UMIP;
+		}
+
+		if (b & CPUID_7B_FSGSBASE) {
+			cr4 |= CR4_FSGSBASE;
+		}
+
+		write_cr("4", cr4);
+	}
+
+	if (cpuid(1, 0, &a, &b, &c, &d)) {
+		if (c & CPUID_1C_XSAVE) {
+			cr4 = read_cr("4");
+			cr4 |= CR4_OSXSAVE;
+			write_cr("4", cr4);
+
+			uint64_t xcr0 = XCR0_X87 | XCR0_SSE;
+
+			if (c & CPUID_1C_AVX) {
+				xcr0 |= XCR0_AVX;
+			}
+
+			cpuid(7, 0, &a, &b, &c, &d);
+			if (b & CPUID_7B_AVX512F) {
+				xcr0 |= XCR0_AXV512_OPMASK | XCR0_AVX512_ZMM_HI256 |
+						XCR0_AVX512_HI16_ZMM;
+			}
+
+			wrxcr(0, xcr0);
+
+			cpuid(13, 0, &a, &b, &c, &d);
+
+			if (prcb_local->lapic_id == mp_request.response->bsp_lapic_id) {
+				extended_context_size = c;
+				using_xsave = true;
+			} else if (c != extended_context_size) {
+				PANIC("Unsupported multiple processor configuration");
+			}
+		}
+	}
 
 	uint64_t user_base = GDT_USER_CODE - 16;
 	uint64_t kernel_base = GDT_KERNEL_CODE;
@@ -199,4 +261,37 @@ void smp_halt_others(void) {
 
 void sched_arch_request_yield(void) {
 	apic_send_ipi(lapic_get_id(), 32);
+}
+
+int thread_setup_extended_context(struct thread *thrd) {
+	thrd->extended_context_size = extended_context_size;
+	thrd->extended_context = kaalloc(thrd->extended_context_size, 64, 'XTCE');
+	if (thrd->extended_context == NULL) {
+		return -ENOMEM;
+	}
+
+	return 0;
+}
+
+void thread_save_extended_context(struct thread *thrd) {
+	if (thrd->extended_context == NULL) {
+		return;
+	}
+	return using_xsave ? xsave(thrd->extended_context)
+					   : fxsave(thrd->extended_context);
+}
+
+void thread_load_extended_context(struct thread *thrd) {
+	if (thrd->extended_context == NULL) {
+		return;
+	}
+	return using_xsave ? xrstor(thrd->extended_context)
+					   : fxrstor(thrd->extended_context);
+}
+
+void thread_destroy_extended_context(struct thread *thrd) {
+	if (thrd->extended_context == NULL) {
+		return;
+	}
+	kfree(thrd->extended_context, 'XTCE');
 }
