@@ -13,12 +13,38 @@
 #include <sched/event.h>
 #include <sched/process.h>
 #include <sys/prcb.h>
+#include <sys/syscall.h>
 #include <vfs/devtmpfs.h>
 #include <vfs/ramdisk.h>
 #include <vfs/tmpfs.h>
 #include <vfs/vfs.h>
 
 extern struct process *init_process;
+
+struct utsname system_uname = {
+	.sysname = "Polaris",
+	.nodename = "localhost",
+	.release = "0.1.0",
+	.version = "We are so back. " __DATE__ " " __TIME__,
+#if defined(__x86_64__)
+	.machine = "x86_64",
+#endif
+};
+
+int syscall_uname(void *ctx, struct utsname *buf) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (!virt_validate_pointer(running_proc->addr_space, buf,
+							   sizeof(struct utsname))) {
+		return -EFAULT;
+	}
+
+	*buf = system_uname;
+	return 0;
+}
 
 void kernel_main(struct handover *handover) {
 	cli();

@@ -31,7 +31,11 @@ struct syscall_entry syscall_table[] = {
 	SYSCALL(syscall_seek),
 	SYSCALL(syscall_ioctl),
 	SYSCALL(syscall_fstat),
+	SYSCALL(syscall_fcntl),
 	SYSCALL(syscall_close),
+	SYSCALL(syscall_getcwd),
+	SYSCALL(syscall_chdir),
+	SYSCALL(syscall_dup3),
 	SYSCALL(syscall_sleep),
 	SYSCALL(syscall_futex_wait),
 	SYSCALL(syscall_futex_wake),
@@ -39,6 +43,7 @@ struct syscall_entry syscall_table[] = {
 	SYSCALL(syscall_munmap),
 	SYSCALL(syscall_mprotect),
 	SYSCALL(syscall_get_time),
+	SYSCALL(syscall_uname),
 };
 // clang-format on
 
@@ -58,6 +63,14 @@ void syscall_handler(registers_t *regs) {
 	}
 
 	struct syscall_entry entry = syscall_table[regs->rax];
+
+#ifdef SYSCALL_TRACE
+	kprintf("%s (%d, %d) made syscall %s\r\n",
+			sched_get_running_thread()->mother_proc->name,
+			sched_get_running_thread()->mother_proc->pid,
+			sched_get_running_thread()->tid, entry.name);
+#endif
+
 	size_t (*fn)(registers_t *regs, size_t one, size_t two, size_t three,
 				 size_t four, size_t five, size_t six) = entry.handler;
 

@@ -415,6 +415,16 @@ int syscall_exec(void *ctx, const char *path, char **argv, char **envp) {
 
 	virt_destroy_address_space(old_address_space);
 
+	mutex_acquire(&running_proc->lock);
+	for (size_t i = 0; i < MAX_RESOURCE_HANDLES; i++) {
+		struct resource_handle *handle = running_proc->res_handles[i];
+		if (handle != NULL && (handle->flags & O_CLOEXEC) != 0) {
+			vfs_close(handle);
+			running_proc->res_handles[i] = NULL;
+		}
+	}
+	mutex_release(&running_proc->lock);
+
 	cli();
 	running_thread->state = THREAD_READY;
 	thread_setup_context(&running_thread->registers, true, sp, 0, entry_point,

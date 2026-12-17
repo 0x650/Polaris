@@ -647,16 +647,16 @@ int vfs_close(struct resource_handle *handle) {
 		return -EBADF;
 	}
 
-	int err = 0;
+	int ret = 0;
 	if (handle->res != NULL) {
 		if (handle->res->ops.close != NULL) {
-			err = handle->res->ops.close(handle);
+			ret = handle->res->ops.close(handle);
 		}
 		resource_unref(handle->res);
 	}
 
 	kfree(handle, 'HSRV');
-	return err;
+	return ret;
 }
 
 ssize_t vfs_read(struct resource_handle *handle, void *buffer, size_t length) {
@@ -1031,4 +1031,147 @@ int syscall_close(void *ctx, int fd) {
 	}
 
 	return vfs_close(handle);
+}
+
+int syscall_getcwd(void *ctx, char *buf, size_t size) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (!virt_validate_pointer(running_proc->addr_space, buf, size)) {
+		return -EFAULT;
+	}
+
+	vfs_node_to_absolute_path(running_proc->cwd_node, buf, size);
+
+	return 0;
+}
+
+int syscall_chdir(void *ctx, const char *path) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	struct vfs_node *new_cwd_node = NULL;
+
+	int ret = vfs_path_to_node(running_proc->root_node, running_proc->cwd_node,
+							   path, 0, 0, &new_cwd_node);
+
+	if (ret < 0) {
+		return ret;
+	}
+
+	if (new_cwd_node->res != NULL &&
+		!S_ISDIR(new_cwd_node->res->stat.st_mode)) {
+		return -ENOTDIR;
+	}
+
+	__atomic_store_n(&running_proc->cwd_node, new_cwd_node, __ATOMIC_SEQ_CST);
+	return 0;
+}
+
+int syscall_fcntl(void *ctx, int fd, int request, uintptr_t arg) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, fd);
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	switch (request) {
+		case F_DUPFD: {
+			struct resource_handle *cloned_handle = vfs_clone_handle(handle);
+			if (cloned_handle == NULL) {
+				return -ENOMEM;
+			}
+			mutex_acquire(&running_proc->lock);
+
+			int ret = vfs_get_fd_for_process(running_proc);
+			if (ret < 0) {
+				mutex_release(&running_proc->lock);
+				vfs_close(cloned_handle);
+				return ret;
+			}
+			cloned_handle->flags = (int)arg & FILE_DESCRIPTOR_FLAGS_MASK;
+			running_proc->res_handles[ret] = cloned_handle;
+
+			mutex_release(&running_proc->lock);
+			return ret;
+		}
+		case F_DUPFD_CLOEXEC: {
+			struct resource_handle *cloned_handle = vfs_clone_handle(handle);
+			if (cloned_handle == NULL) {
+				return -ENOMEM;
+			}
+			mutex_acquire(&running_proc->lock);
+
+			int ret = vfs_get_fd_for_process(running_proc);
+			if (ret < 0) {
+				mutex_release(&running_proc->lock);
+				vfs_close(cloned_handle);
+				return ret;
+			}
+			cloned_handle->flags = (int)arg & FILE_DESCRIPTOR_FLAGS_MASK;
+			cloned_handle->flags |= O_CLOEXEC;
+			running_proc->res_handles[ret] = cloned_handle;
+
+			mutex_release(&running_proc->lock);
+			return ret;
+		}
+		case F_GETFD: {
+			return (handle->flags & O_CLOEXEC) != 0 ? O_CLOEXEC : 0;
+		}
+		case F_SETFD: {
+			handle->flags = (arg & O_CLOEXEC) != 0 ? O_CLOEXEC : 0;
+			return 0;
+		}
+		case F_GETFL: {
+			return handle->flags;
+		}
+		case F_SETFL: {
+			handle->flags = (int)arg;
+			return 0;
+		}
+		default:
+			return -EINVAL;
+	}
+}
+
+int syscall_dup3(void *ctx, int oldfd, int newfd, int flags) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (oldfd == newfd) {
+		return -EINVAL;
+	}
+
+	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, oldfd);
+
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	struct resource_handle *cloned_handle = vfs_clone_handle(handle);
+	if (cloned_handle == NULL) {
+		return -ENOMEM;
+	}
+
+	handle->flags = flags & FILE_DESCRIPTOR_FLAGS_MASK;
+
+	mutex_acquire(&running_proc->lock);
+	struct resource_handle *existing_handle = running_proc->res_handles[newfd];
+	if (existing_handle != NULL) {
+		vfs_close(existing_handle);
+	}
+	running_proc->res_handles[newfd] = cloned_handle;
+	mutex_release(&running_proc->lock);
+
+	return newfd;
 }

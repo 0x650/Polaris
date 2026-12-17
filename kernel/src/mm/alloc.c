@@ -74,7 +74,7 @@ void kfree(void *ptr, uint32_t tag) {
 	}
 
 	// Just incase we double free somewhere this will catch it
-	allocation->tag = 'PEAH';
+	allocation->tag = 'PAEH';
 
 	spinlock_acquire(&kernel_heap_lock);
 

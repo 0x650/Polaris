@@ -34,7 +34,14 @@ static ssize_t console_write(struct resource *this, const void *buffer,
 	(void)length;
 	(void)offset;
 
-	fb_write(buffer, length);
+	uint8_t *b = buffer;
+	for (size_t i = 0; i < length; i++) {
+		if ((console->term.c_oflag & ONLCR) &&
+			(console->term.c_oflag & OPOST) && (b[i] == '\n')) {
+			fb_putchar('\r');
+		}
+		fb_putchar(b[i]);
+	}
 
 	return length;
 }
