@@ -12,7 +12,7 @@
 extern bool sched_running;
 
 void timer_tick_handler(registers_t *r) {
-	if (!__atomic_load_n(&sched_running, __ATOMIC_RELAXED)) {
+	if (!__atomic_load_n(&sched_running, __ATOMIC_ACQUIRE)) {
 		apic_eoi();
 		return;
 	}

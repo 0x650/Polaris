@@ -46,7 +46,7 @@ static size_t sched_processor_cursor = 0;
 static struct run_queue *sched_pick_best_queue(void) {
 	size_t cpu_count = prcb_query_processor_count();
 	size_t start =
-		__atomic_fetch_add(&sched_processor_cursor, 1, __ATOMIC_RELAXED) %
+		__atomic_fetch_add(&sched_processor_cursor, 1, __ATOMIC_SEQ_CST) %
 		cpu_count;
 
 	struct run_queue *best_queue = NULL;
@@ -75,13 +75,15 @@ static struct run_queue *sched_pick_best_queue(void) {
 void sched_enqueue_thread(struct thread *thrd) {
 	struct run_queue *best_queue = sched_pick_best_queue();
 
-	thrd->first_scheduled_at = timer_get_ns();
-
 	sched_push_thread_to_queue(best_queue, thrd);
 }
 
 void sched_enqueue_new_thread(struct thread *thrd) {
-	sched_enqueue_thread(thrd);
+	struct run_queue *best_queue = sched_pick_best_queue();
+
+	thrd->first_scheduled_at = timer_get_ns();
+
+	sched_push_thread_to_queue(best_queue, thrd);
 }
 
 void sched_push_running_thread_to_wait_queue(struct wait_queue *queue) {

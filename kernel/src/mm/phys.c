@@ -16,7 +16,7 @@ static struct event zero_page_event = {0};
 
 void phys_zero_page_thread(void) {
 	for (;;) {
-		if (__atomic_load_n(&phys_zeroed_pages_list.count, __ATOMIC_RELAXED) >
+		if (__atomic_load_n(&phys_zeroed_pages_list.count, __ATOMIC_ACQUIRE) >
 			ZEROED_PAGE_THRESHOLD) {
 			event_reset(&zero_page_event);
 			event_wait(&zero_page_event);
@@ -52,17 +52,17 @@ void phys_zero_page_thread(void) {
 uint64_t phys_alloc(enum page_usage usage) {
 	struct page_list *try_from = &phys_free_pages_list;
 
-	if (__atomic_load_n(&try_from->count, __ATOMIC_RELAXED) == 0) {
+	if (__atomic_load_n(&try_from->count, __ATOMIC_ACQUIRE) == 0) {
 		try_from = &phys_zeroed_pages_list;
 	}
 
-	if (__atomic_load_n(&try_from->count, __ATOMIC_RELAXED) == 0) {
+	if (__atomic_load_n(&try_from->count, __ATOMIC_ACQUIRE) == 0) {
 		return 0;
 	}
 
 	spinlock_acquire(&try_from->lock);
 	llist_node_t *entry = llist_pop_front(&try_from->page_list);
-	try_from->count--;
+	__atomic_sub_fetch(&try_from->count, 1, __ATOMIC_RELEASE);
 
 	spinlock_release(&try_from->lock);
 
@@ -82,19 +82,19 @@ uint64_t phys_alloc_zeroed(enum page_usage usage, bool *zeroed) {
 
 	struct page_list *try_from = &phys_zeroed_pages_list;
 
-	if (__atomic_load_n(&try_from->count, __ATOMIC_RELAXED) == 0) {
+	if (__atomic_load_n(&try_from->count, __ATOMIC_ACQUIRE) == 0) {
 		try_from = &phys_free_pages_list;
 		*zeroed = false;
 		event_trigger(&zero_page_event);
 	}
 
-	if (__atomic_load_n(&try_from->count, __ATOMIC_RELAXED) == 0) {
+	if (__atomic_load_n(&try_from->count, __ATOMIC_ACQUIRE) == 0) {
 		return 0;
 	}
 
 	spinlock_acquire(&try_from->lock);
 	llist_node_t *entry = llist_pop_front(&try_from->page_list);
-	try_from->count--;
+	__atomic_sub_fetch(&try_from->count, 1, __ATOMIC_RELEASE);
 
 	spinlock_release(&try_from->lock);
 

@@ -34,10 +34,13 @@ static inline void timer_time_to_timespec(uint64_t time, struct timespec *ts) {
 }
 
 void timer_process_queue(void);
+
 int timer_register_callback(struct timespec *expiry_time,
 							void (*callback)(struct timer *, void *ctx),
-							void *ctx);
+							void *ctx, struct timer **out_timer);
 int timer_sleep(struct timespec *expiry_time);
+void timer_cancel(struct timer *t);
+
 uint64_t timer_get_ns(void);
 
 int syscall_sleep(void *ctx, struct timespec *request,

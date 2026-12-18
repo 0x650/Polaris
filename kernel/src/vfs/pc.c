@@ -109,7 +109,7 @@ int pc_flush_resource(struct resource *res) {
 		mutex_release(&res->lock);
 
 		mutex_acquire(&wb_lock);
-		if (__atomic_load_n(&total_dirty_pages, __ATOMIC_RELAXED) > 0) {
+		if (__atomic_load_n(&total_dirty_pages, __ATOMIC_ACQUIRE) > 0) {
 			__atomic_sub_fetch(&total_dirty_pages, 1, __ATOMIC_SEQ_CST);
 		}
 		mutex_release(&wb_lock);

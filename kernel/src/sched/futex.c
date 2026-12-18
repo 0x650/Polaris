@@ -70,18 +70,25 @@ int syscall_futex_wait(void *ctx, int *addr, int val,
 	ftc.waiter = running_thread;
 	ftc.timed_out = &timed_out;
 
+	struct timer *t = NULL;
+
 	if (timeout != NULL) {
 		if (!virt_validate_pointer(running_proc->addr_space, timeout,
 								   sizeof(struct timespec))) {
 			return -EFAULT;
 		}
 
-		if ((ret = timer_register_callback(timeout, futex_timeout, &ftc)) < 0) {
+		if ((ret = timer_register_callback(timeout, futex_timeout, &ftc, &t)) <
+			0) {
 			return ret;
 		}
 	}
 
 	sched_push_running_thread_to_wait_queue(&entry->waiters);
+
+	if (!timed_out && timeout != NULL) {
+		timer_cancel(t);
+	}
 
 	ret = timed_out ? -ETIMEDOUT : 0;
 

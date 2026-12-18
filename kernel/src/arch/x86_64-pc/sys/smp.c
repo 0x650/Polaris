@@ -109,7 +109,7 @@ static void smp_cpu_init(struct limine_mp_info *mp_info) {
 			if (prcb_local->lapic_id == mp_request.response->bsp_lapic_id) {
 				extended_context_size = c;
 				using_xsave = true;
-			} else if (c != extended_context_size) {
+			} else if (using_xsave && c != extended_context_size) {
 				PANIC("Unsupported multiple processor configuration");
 			}
 		}
@@ -128,7 +128,7 @@ static void smp_cpu_init(struct limine_mp_info *mp_info) {
 	wrmsr(MSR_GS_BASE, (uint64_t)prcb_local);
 	wrmsr(MSR_KERNEL_GS_BASE, 0);
 
-	processor_count++;
+	__atomic_add_fetch(&processor_count, 1, __ATOMIC_RELEASE);
 
 	spinlock_release(&smp_lock);
 
@@ -202,7 +202,7 @@ void smp_init(void) {
 		}
 	}
 
-	while (__atomic_load_n(&processor_count, __ATOMIC_RELAXED) !=
+	while (__atomic_load_n(&processor_count, __ATOMIC_ACQUIRE) !=
 		   mp_request.response->cpu_count) {
 		pause();
 	}

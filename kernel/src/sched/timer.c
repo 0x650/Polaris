@@ -15,6 +15,13 @@ void timer_process_queue(void) {
 	struct prcb *this_processor = prcb_query_current_processor();
 	LLIST_FOR_EACH_SAFE(this_processor->timer_queue, current, next) {
 		struct timer *t = CONTAINER_OF(current, struct timer, p_links);
+
+		if (__atomic_load_n(&t->expiry, __ATOMIC_ACQUIRE) == UINT64_MAX) {
+			llist_node_delete(&this_processor->timer_queue, current);
+			kfree(t, 'RMIT');
+			continue;
+		}
+
 		if (t->expiry > now) {
 			continue;
 		}
@@ -33,7 +40,7 @@ void timer_process_queue(void) {
 
 int timer_register_callback(struct timespec *expiry_time,
 							void (*callback)(struct timer *, void *ctx),
-							void *ctx) {
+							void *ctx, struct timer **out_timer) {
 	if (expiry_time->tv_nsec >= ONE_SECOND_IN_NS) {
 		return -EINVAL;
 	}
@@ -62,6 +69,10 @@ int timer_register_callback(struct timespec *expiry_time,
 	llist_push_back(&this_processor->timer_queue, &t->p_links);
 
 	int_toggle(saved);
+
+	if (out_timer != NULL) {
+		*out_timer = t;
+	}
 
 	return 0;
 }
@@ -100,6 +111,13 @@ int timer_sleep(struct timespec *expiry_time) {
 	sched_yield();
 
 	return 0;
+}
+
+void timer_cancel(struct timer *t) {
+	if (t == NULL) {
+		return;
+	}
+	__atomic_store_n(&t->expiry, UINT64_MAX, __ATOMIC_SEQ_CST);
 }
 
 int syscall_sleep(void *ctx, struct timespec *request,
