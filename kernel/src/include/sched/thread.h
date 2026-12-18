@@ -18,6 +18,11 @@ enum thread_state {
 	THREAD_TERMINATED,
 };
 
+enum thread_type {
+	THREAD_TYPE_NORMAL,
+	THREAD_TYPE_INTERRUPT,
+};
+
 struct thread {
 	size_t tid;
 
@@ -27,6 +32,7 @@ struct thread {
 	struct spinlock lock;
 
 	enum thread_state state;
+	enum thread_type type;
 
 	uintptr_t kernel_stack_base;
 	uintptr_t stack_base;
@@ -50,6 +56,8 @@ struct thread *thread_new_idle(void);
 struct thread *thread_new_user_thread(struct process *mother_proc, uintptr_t pc,
 									  uintptr_t arg, uintptr_t stack_base,
 									  size_t stack_size);
+
+struct thread *thread_new_interrupt(uintptr_t pc, uintptr_t arg);
 
 struct thread *thread_new_user_thread_given_context(struct process *mother_proc,
 													registers_t *regs);

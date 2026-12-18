@@ -12,6 +12,7 @@
 #include <mm/virt.h>
 #include <sched/event.h>
 #include <sched/process.h>
+#include <sched/timer.h>
 #include <sys/prcb.h>
 #include <sys/syscall.h>
 #include <vfs/devtmpfs.h>

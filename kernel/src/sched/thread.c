@@ -25,6 +25,7 @@ struct thread *thread_new_kernel_thread(uintptr_t pc, uintptr_t arg) {
 
 	thrd->tid = __atomic_add_fetch(&thread_id, 1, __ATOMIC_SEQ_CST);
 	thrd->state = THREAD_READY;
+	thrd->type = THREAD_TYPE_NORMAL;
 
 	thread_setup_context(&thrd->registers, false, thrd->stack_base,
 						 PROCESSOR_STACK_SIZE, pc, arg);
@@ -65,6 +66,7 @@ struct thread *thread_new_user_thread(struct process *mother_proc, uintptr_t pc,
 
 	thrd->tid = __atomic_add_fetch(&thread_id, 1, __ATOMIC_SEQ_CST);
 	thrd->state = THREAD_READY;
+	thrd->type = THREAD_TYPE_NORMAL;
 
 	thread_setup_context(&thrd->registers, true, stack_base, stack_size, pc,
 						 arg);
@@ -102,10 +104,44 @@ struct thread *thread_new_user_thread_given_context(struct process *mother_proc,
 
 	thrd->tid = __atomic_add_fetch(&thread_id, 1, __ATOMIC_SEQ_CST);
 	thrd->state = THREAD_READY;
+	thrd->type = THREAD_TYPE_NORMAL;
 
 	thrd->registers = *regs;
 
 	thrd->mother_proc = mother_proc;
+
+	mutex_acquire(&thrd->mother_proc->lock);
+	llist_push_back(&thrd->mother_proc->threads, &thrd->p_link);
+	thrd->mother_proc->thread_count++;
+	mutex_release(&thrd->mother_proc->lock);
+
+	return thrd;
+}
+
+struct thread *thread_new_interrupt(uintptr_t pc, uintptr_t arg) {
+	struct thread *thrd = kmalloc(sizeof(struct thread), 'DRHT');
+	if (thrd == NULL) {
+		return NULL;
+	}
+
+	memzero(thrd, sizeof(struct thread));
+
+	thrd->kernel_stack_base = (uintptr_t)kmalloc(PROCESSOR_STACK_SIZE, 'KATS');
+	if (thrd->kernel_stack_base == 0) {
+		kfree(thrd, 'DRHT');
+		return NULL;
+	}
+
+	thrd->stack_base = thrd->kernel_stack_base;
+
+	thrd->tid = __atomic_add_fetch(&thread_id, 1, __ATOMIC_SEQ_CST);
+	thrd->state = THREAD_READY;
+	thrd->type = THREAD_TYPE_INTERRUPT;
+
+	thread_setup_context(&thrd->registers, false, thrd->stack_base,
+						 PROCESSOR_STACK_SIZE, pc, arg);
+
+	thrd->mother_proc = kernel_process;
 
 	mutex_acquire(&thrd->mother_proc->lock);
 	llist_push_back(&thrd->mother_proc->threads, &thrd->p_link);
@@ -135,6 +171,7 @@ struct thread *thread_new_idle(void) {
 
 	thrd->tid = 0;
 	thrd->state = THREAD_IDLE;
+	thrd->type = THREAD_TYPE_NORMAL;
 
 	thread_setup_context(&thrd->registers, false, thrd->stack_base,
 						 PROCESSOR_STACK_SIZE, (uintptr_t)sched_idle_loop, 0);

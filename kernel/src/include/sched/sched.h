@@ -12,6 +12,7 @@ struct run_queue {
 
 	size_t count;
 
+	llist_t interrupt_ready_queue;
 	llist_t ready_queue;
 };
 

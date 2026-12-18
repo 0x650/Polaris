@@ -15,8 +15,12 @@ bool sched_running = false;
 void sched_push_thread_to_queue(struct run_queue *queue, struct thread *thrd) {
 	spinlock_acquire(&queue->lock);
 
-	llist_push_back(&queue->ready_queue, &thrd->q_link);
-	queue->count++;
+	if (thrd->type == THREAD_TYPE_INTERRUPT) {
+		llist_push_back(&queue->interrupt_ready_queue, &thrd->q_link);
+	} else {
+		llist_push_back(&queue->ready_queue, &thrd->q_link);
+		queue->count++;
+	}
 
 	spinlock_release(&queue->lock);
 }
@@ -26,12 +30,19 @@ struct thread *sched_pop_thread_from_queue(struct run_queue *queue) {
 
 	spinlock_acquire(&queue->lock);
 
+	llist_node_t *node = llist_pop_front(&queue->interrupt_ready_queue);
+	if (node != NULL) {
+		thrd = CONTAINER_OF(node, struct thread, q_link);
+		spinlock_release(&queue->lock);
+		return thrd;
+	}
+
 	if (queue->count == 0) {
 		spinlock_release(&queue->lock);
 		return NULL;
 	}
 
-	llist_node_t *node = llist_pop_front(&queue->ready_queue);
+	node = llist_pop_front(&queue->ready_queue);
 	thrd = CONTAINER_OF(node, struct thread, q_link);
 
 	queue->count--;
@@ -73,15 +84,35 @@ static struct run_queue *sched_pick_best_queue(void) {
 }
 
 void sched_enqueue_thread(struct thread *thrd) {
+	if (thrd->type == THREAD_TYPE_INTERRUPT) {
+		bool saved = int_toggle(false);
+
+		struct prcb *processor = prcb_query_current_processor();
+		sched_push_thread_to_queue(&processor->thread_queue, thrd);
+
+		int_toggle(saved);
+		return;
+	}
+
 	struct run_queue *best_queue = sched_pick_best_queue();
 
 	sched_push_thread_to_queue(best_queue, thrd);
 }
 
 void sched_enqueue_new_thread(struct thread *thrd) {
-	struct run_queue *best_queue = sched_pick_best_queue();
-
 	thrd->first_scheduled_at = timer_get_ns();
+
+	if (thrd->type == THREAD_TYPE_INTERRUPT) {
+		bool saved = int_toggle(false);
+
+		struct prcb *processor = prcb_query_current_processor();
+		sched_push_thread_to_queue(&processor->thread_queue, thrd);
+
+		int_toggle(saved);
+		return;
+	}
+
+	struct run_queue *best_queue = sched_pick_best_queue();
 
 	sched_push_thread_to_queue(best_queue, thrd);
 }
@@ -99,7 +130,6 @@ void sched_push_running_thread_to_wait_queue(struct wait_queue *queue) {
 void sched_wake_up_wait_queue(struct wait_queue *queue) {
 	// Save the list locally incase if the thread we wake up goes and then
 	// destroys object embedding the wait queue.
-	// Turnstiles fix this or something.
 	llist_t to_wake = {0};
 
 	spinlock_acquire(&queue->lock);
