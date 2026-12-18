@@ -81,4 +81,6 @@ void ramdisk_load(void *ramdisk, size_t length) {
 
 		current_file = (void *)current_file + 512 + ALIGN_UP(size, 512);
 	}
+
+	phys_reclaim_memory(ramdisk, length);
 }

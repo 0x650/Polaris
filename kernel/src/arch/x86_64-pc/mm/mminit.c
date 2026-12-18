@@ -44,6 +44,8 @@ extern bool mm_x86_64_is_level_5_supported;
 uintptr_t mm_hhdm_offset = 0;
 uintptr_t mm_kernel_base = 0;
 
+uint64_t highest_pfn = 0;
+
 static const char *const limine_memmap_type_strings[] = {
 	[LIMINE_MEMMAP_USABLE] = "Usable",
 	[LIMINE_MEMMAP_RESERVED] = "Reserved",
@@ -69,8 +71,6 @@ void phys_init(void) {
 
 	size_t database_size = 0;
 	uint64_t database_physical = 0;
-
-	uint64_t highest_pfn = 0;
 
 	for (uint64_t i = 0; i < memmap_response->entry_count; i++) {
 		if (memmap_response->entries[i]->type != LIMINE_MEMMAP_USABLE) {
@@ -279,4 +279,31 @@ uint64_t mmap_protections_to_pt_flags(int protections) {
 		ret |= PT_FLAG_WRITE;
 	}
 	return ret;
+}
+
+void phys_reclaim_memory(void *ptr, size_t size) {
+	if ((uintptr_t)ptr > mm_hhdm_offset) {
+		ptr = (void *)((uintptr_t)ptr - mm_hhdm_offset);
+	}
+
+	uint64_t pfn = ((uintptr_t)ptr + size) >> PAGE_SHIFT;
+
+	if (pfn >= highest_pfn) {
+		return;
+	}
+
+	size_t page_count = 0;
+	spinlock_acquire(&phys_free_pages_list.lock);
+	for (uint64_t i = 0; i < ALIGN_DOWN(size, PAGE_SIZE); i += PAGE_SIZE) {
+		pfn = (ALIGN_UP((uintptr_t)ptr, PAGE_SIZE) + i) >> PAGE_SHIFT;
+		struct page *p = &phys_pfn_database[pfn];
+		p->page_frame_number = pfn;
+		p->usage = PAGE_USAGE_FREE;
+		llist_push_front(&phys_free_pages_list.page_list, &p->page_links);
+		phys_free_pages_list.count++;
+		page_count++;
+	}
+	spinlock_release(&phys_free_pages_list.lock);
+
+	kprintf("mm: %zu pages reclaimed\r\n", page_count);
 }

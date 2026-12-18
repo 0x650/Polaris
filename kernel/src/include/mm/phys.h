@@ -43,4 +43,6 @@ void phys_free(uint64_t phys);
 void phys_ref(uint64_t phys);
 struct page *phys_addr_to_page(uint64_t phys);
 
+void phys_reclaim_memory(void *ptr, size_t size);
+
 #endif

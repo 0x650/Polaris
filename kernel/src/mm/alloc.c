@@ -121,5 +121,6 @@ void *kaalloc(size_t size, size_t alignment, uint32_t tag) {
 
 	spinlock_release(&kernel_heap_lock);
 
-	return allocation + 1;
+	return (void *)ALIGN_UP((uintptr_t)allocation + sizeof(struct alloc_header),
+							alignment);
 }
