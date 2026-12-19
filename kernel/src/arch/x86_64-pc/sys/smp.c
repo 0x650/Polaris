@@ -260,7 +260,12 @@ void smp_halt_others(void) {
 }
 
 void sched_arch_request_yield(void) {
-	apic_send_ipi(lapic_get_id(), 32);
+	uint32_t lapic_id = 0;
+	asm volatile("mov %0, dword ptr gs:[%c1]"
+				 : "=r"(lapic_id)
+				 : "i"(__builtin_offsetof(struct prcb, lapic_id))
+				 : "memory");
+	apic_send_ipi(lapic_id, 32);
 }
 
 int thread_setup_extended_context(struct thread *thrd) {
@@ -293,5 +298,5 @@ void thread_destroy_extended_context(struct thread *thrd) {
 	if (thrd->extended_context == NULL) {
 		return;
 	}
-	kfree(thrd->extended_context, 'XTCE');
+	kafree(thrd->extended_context, 64, 'XTCE');
 }

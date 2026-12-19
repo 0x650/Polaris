@@ -101,8 +101,8 @@ void *krealloc(void *ptr, size_t new_size) {
 
 void *kaalloc(size_t size, size_t alignment, uint32_t tag) {
 	size_t length = size;
-	size += sizeof(struct alloc_header);
-	size = ALIGN_UP(size, alignment);
+	size += ALIGN_UP(sizeof(struct alloc_header), alignment);
+	size += ALIGN_UP(size, alignment);
 
 	if (alignment % 0x10 != 0) {
 		return NULL;
@@ -121,6 +121,31 @@ void *kaalloc(size_t size, size_t alignment, uint32_t tag) {
 
 	spinlock_release(&kernel_heap_lock);
 
-	return (void *)ALIGN_UP((uintptr_t)allocation + sizeof(struct alloc_header),
-							alignment);
+	return (void *)((uintptr_t)allocation +
+					ALIGN_UP(sizeof(struct alloc_header), alignment));
+}
+
+void kafree(void *ptr, size_t alignment, uint32_t tag) {
+	if (((uintptr_t)ptr) % alignment) {
+		PANIC("Tried to free %p which is not aligned to %zu bytes!", ptr,
+			  alignment);
+	}
+
+	struct alloc_header *allocation =
+		(struct alloc_header *)((uintptr_t)ptr -
+								ALIGN_UP(sizeof(struct alloc_header),
+										 alignment));
+	if (allocation->tag != tag) {
+		PANIC("Tried to free %p using the wrong tag! Expected %x got %x", ptr,
+			  allocation->tag, tag);
+	}
+
+	// Just incase we double free somewhere this will catch it
+	allocation->tag = 'PAEH';
+
+	spinlock_acquire(&kernel_heap_lock);
+
+	tlsf_free(&tlsf_g, allocation);
+
+	spinlock_release(&kernel_heap_lock);
 }
