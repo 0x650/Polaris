@@ -70,6 +70,7 @@ ssize_t vfs_seek(struct resource_handle *handle, off_t offset, int whence);
 struct resource_handle *vfs_clone_handle(struct resource_handle *src);
 struct resource_handle *vfs_open_resource(struct resource *res, int flags);
 
+int vfs_get_fd_for_process(struct process *proc);
 struct resource_handle *vfs_get_handle_for_fd(struct process *proc, int fd);
 
 int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,

@@ -755,6 +755,11 @@ struct resource_handle *vfs_clone_handle(struct resource_handle *src) {
 	}
 
 	memcpy(dst, src, sizeof(struct resource_handle));
+
+	if (dst->res->ops.clone != NULL) {
+		dst->res->ops.clone(dst);
+	}
+
 	resource_ref(dst->res);
 
 	return dst;
@@ -781,7 +786,7 @@ struct resource_handle *vfs_open_resource(struct resource *res, int flags) {
 	return handle;
 }
 
-static int vfs_get_fd_for_process(struct process *proc) {
+int vfs_get_fd_for_process(struct process *proc) {
 	if (proc == NULL) {
 		return -EBADF;
 	}

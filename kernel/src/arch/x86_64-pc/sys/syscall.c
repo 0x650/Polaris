@@ -1,5 +1,6 @@
 #include <debug/debug.h>
 #include <errno.h>
+#include <ipc/pipe.h>
 #include <mm/mmap.h>
 #include <sched/futex.h>
 #include <sched/process.h>
@@ -46,6 +47,7 @@ struct syscall_entry syscall_table[] = {
 	SYSCALL(syscall_mprotect),
 	SYSCALL(syscall_get_time),
 	SYSCALL(syscall_uname),
+	SYSCALL(syscall_pipe)
 };
 // clang-format on
 

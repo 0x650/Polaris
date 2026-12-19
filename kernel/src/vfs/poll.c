@@ -7,7 +7,6 @@
 #include <sched/thread.h>
 #include <sched/timer.h>
 #include <vfs/poll.h>
-#include <vfs/resource.h>
 #include <vfs/vfs.h>
 
 void poll_wait(struct poll_table *table, struct poll_event *event) {

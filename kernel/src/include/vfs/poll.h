@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <vfs/resource.h>
 
 #define POLL_INLINE_WAITERS 8
 

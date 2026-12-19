@@ -28,6 +28,7 @@ struct poll_table;
 
 struct resource_ops {
 	int (*open)(struct vfs_node *, struct resource_handle *);
+	void (*clone)(struct resource_handle *);
 	int (*close)(struct resource_handle *);
 	void (*destroy)(struct resource *);
 
