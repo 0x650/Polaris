@@ -31,10 +31,11 @@ struct event_many_coord {
 };
 
 struct event_many_node {
-	llist_node_t w_links;
 	struct event_many_coord *coord;
 	int index;
 	bool off_the_list;
+
+	llist_node_t w_links;
 };
 
 void event_trigger(struct event *ev);

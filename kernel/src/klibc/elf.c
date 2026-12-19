@@ -125,7 +125,7 @@ int elf_load_user_binary(struct address_space *address_space,
 
 	Elf64_Ehdr header = {0};
 
-	ssize_t ret = res->ops.read(res, &header, sizeof(header), 0);
+	ssize_t ret = res->ops.read(res, NULL, &header, sizeof(header), 0);
 	if (ret < 0) {
 		return ret;
 	}
@@ -143,7 +143,7 @@ int elf_load_user_binary(struct address_space *address_space,
 
 	for (size_t i = 0; i < header.e_phnum; i++) {
 		Elf64_Phdr phdr = {0};
-		if ((ret = res->ops.read(res, &phdr, sizeof(phdr),
+		if ((ret = res->ops.read(res, NULL, &phdr, sizeof(phdr),
 								 header.e_phoff + i * header.e_phentsize)) <
 			0) {
 			goto fail;
@@ -159,7 +159,7 @@ int elf_load_user_binary(struct address_space *address_space,
 					goto fail;
 				}
 
-				if ((ret = res->ops.read(res, path, phdr.p_filesz,
+				if ((ret = res->ops.read(res, NULL, path, phdr.p_filesz,
 										 phdr.p_offset)) < 0) {
 					kfree(ld_path, 'DLFE');
 					goto fail;
@@ -205,7 +205,8 @@ int elf_load_user_binary(struct address_space *address_space,
 					goto fail;
 				}
 
-				if ((ret = res->ops.read(res, (uint8_t *)hyperspace + misalign,
+				if ((ret = res->ops.read(res, NULL,
+										 (uint8_t *)hyperspace + misalign,
 										 phdr.p_filesz, phdr.p_offset)) < 0) {
 					pa_unmap_hyperspace(range->anon_backing->pages,
 										(uintptr_t)hyperspace);

@@ -102,8 +102,10 @@ void fb_write(const char *s, size_t len) {
 	}
 }
 
-static ssize_t fbdev_write(struct resource *this, const void *buffer,
+static ssize_t fbdev_write(struct resource *this,
+						   struct resource_handle *handle, const void *buffer,
 						   size_t length, off_t offset) {
+	(void)handle;
 	if (offset + length > fb.height * fb.pitch) {
 		return -EINVAL;
 	}
@@ -117,8 +119,9 @@ static ssize_t fbdev_write(struct resource *this, const void *buffer,
 	return length;
 }
 
-static ssize_t fbdev_read(struct resource *this, void *buffer, size_t length,
-						  off_t offset) {
+static ssize_t fbdev_read(struct resource *this, struct resource_handle *handle,
+						  void *buffer, size_t length, off_t offset) {
+	(void)handle;
 	if (offset + length > fb.height * fb.pitch) {
 		return -EINVAL;
 	}
@@ -168,7 +171,9 @@ static struct page *fbdev_get_page(struct resource *this, int flags,
 	return p;
 }
 
-static int fbdev_ioctl(struct resource *this, uint64_t op, uintptr_t arg) {
+static int fbdev_ioctl(struct resource *this, struct resource_handle *handle,
+					   uint64_t op, uintptr_t arg) {
+	(void)handle;
 	struct process *running_proc = sched_get_running_thread()->mother_proc;
 
 	switch (op) {
@@ -199,7 +204,7 @@ static int fbdev_ioctl(struct resource *this, uint64_t op, uintptr_t arg) {
 		case FBIOBLANK:
 			return 0;
 		default:
-			return resource_stub_ioctl(this, op, arg);
+			return resource_stub_ioctl(this, handle, op, arg);
 	}
 }
 

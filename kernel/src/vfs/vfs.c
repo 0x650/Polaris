@@ -667,8 +667,8 @@ ssize_t vfs_read(struct resource_handle *handle, void *buffer, size_t length) {
 		return -EBADF;
 	}
 
-	ssize_t n =
-		handle->res->ops.read(handle->res, buffer, length, handle->position);
+	ssize_t n = handle->res->ops.read(handle->res, handle, buffer, length,
+									  handle->position);
 	if (n > 0) {
 		handle->position += n;
 	}
@@ -688,8 +688,8 @@ ssize_t vfs_write(struct resource_handle *handle, const void *buffer,
 		handle->position = handle->res->stat.st_size;
 	}
 
-	ssize_t n =
-		handle->res->ops.write(handle->res, buffer, length, handle->position);
+	ssize_t n = handle->res->ops.write(handle->res, handle, buffer, length,
+									   handle->position);
 	if (n > 0) {
 		handle->position += n;
 	}
@@ -740,7 +740,7 @@ ssize_t vfs_ioctl(struct resource_handle *handle, int request, uintptr_t arg) {
 		return -EBADF;
 	}
 
-	return handle->res->ops.ioctl(handle->res, request, arg);
+	return handle->res->ops.ioctl(handle->res, handle, request, arg);
 }
 
 struct resource_handle *vfs_clone_handle(struct resource_handle *src) {

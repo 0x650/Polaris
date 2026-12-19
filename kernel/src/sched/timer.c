@@ -49,6 +49,10 @@ int timer_register_callback(struct timespec *expiry_time,
 		return -EINVAL;
 	}
 
+	if (expiry_time->tv_nsec == 0 && expiry_time->tv_sec == 0) {
+		return -EINVAL;
+	}
+
 	struct timer *t = kmalloc(sizeof(struct timer), 'RMIT');
 
 	if (t == NULL) {
@@ -83,6 +87,10 @@ int timer_sleep(struct timespec *expiry_time) {
 	}
 
 	if (expiry_time->tv_nsec < 0 || expiry_time->tv_sec < 0) {
+		return -EINVAL;
+	}
+
+	if (expiry_time->tv_nsec == 0 && expiry_time->tv_sec == 0) {
 		return -EINVAL;
 	}
 

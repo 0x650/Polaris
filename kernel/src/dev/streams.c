@@ -4,9 +4,10 @@
 #include <vfs/devtmpfs.h>
 #include <vfs/resource.h>
 
-static ssize_t null_read(struct resource *this, void *buffer, size_t length,
-						 off_t offset) {
+static ssize_t null_read(struct resource *this, struct resource_handle *handle,
+						 void *buffer, size_t length, off_t offset) {
 	(void)this;
+	(void)handle;
 	(void)buffer;
 	(void)length;
 	(void)offset;
@@ -14,9 +15,10 @@ static ssize_t null_read(struct resource *this, void *buffer, size_t length,
 	return 0;
 }
 
-static ssize_t null_write(struct resource *this, const void *buffer,
-						  size_t length, off_t offset) {
+static ssize_t null_write(struct resource *this, struct resource_handle *handle,
+						  const void *buffer, size_t length, off_t offset) {
 	(void)this;
+	(void)handle;
 	(void)buffer;
 	(void)length;
 	(void)offset;
@@ -24,33 +26,10 @@ static ssize_t null_write(struct resource *this, const void *buffer,
 	return length;
 }
 
-static ssize_t zero_read(struct resource *this, void *buffer, size_t length,
-						 off_t offset) {
+static ssize_t zero_read(struct resource *this, struct resource_handle *handle,
+						 void *buffer, size_t length, off_t offset) {
 	(void)this;
-	(void)buffer;
-	(void)length;
-	(void)offset;
-
-	memzero(buffer, length);
-
-	return length;
-}
-
-static ssize_t zero_write(struct resource *this, const void *buffer,
-						  size_t length, off_t offset) {
-	(void)this;
-	(void)buffer;
-	(void)length;
-	(void)offset;
-
-	return length;
-}
-
-static ssize_t full_read(struct resource *this, void *buffer, size_t length,
-						 off_t offset) {
-	(void)this;
-	(void)buffer;
-	(void)length;
+	(void)handle;
 	(void)offset;
 
 	memzero(buffer, length);
@@ -58,9 +37,31 @@ static ssize_t full_read(struct resource *this, void *buffer, size_t length,
 	return length;
 }
 
-static ssize_t full_write(struct resource *this, const void *buffer,
-						  size_t length, off_t offset) {
+static ssize_t zero_write(struct resource *this, struct resource_handle *handle,
+						  const void *buffer, size_t length, off_t offset) {
 	(void)this;
+	(void)handle;
+	(void)length;
+	(void)offset;
+
+	return length;
+}
+
+static ssize_t full_read(struct resource *this, struct resource_handle *handle,
+						 void *buffer, size_t length, off_t offset) {
+	(void)this;
+	(void)handle;
+	(void)offset;
+
+	memzero(buffer, length);
+
+	return length;
+}
+
+static ssize_t full_write(struct resource *this, struct resource_handle *handle,
+						  const void *buffer, size_t length, off_t offset) {
+	(void)this;
+	(void)handle;
 	(void)buffer;
 	(void)length;
 	(void)offset;

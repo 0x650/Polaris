@@ -8,6 +8,7 @@
 #include <sched/timer.h>
 #include <sys/isr.h>
 #include <sys/syscall.h>
+#include <vfs/poll.h>
 
 #define SYSCALL(x) {.name = #x, .handler = x}
 
@@ -36,6 +37,7 @@ struct syscall_entry syscall_table[] = {
 	SYSCALL(syscall_getcwd),
 	SYSCALL(syscall_chdir),
 	SYSCALL(syscall_dup3),
+	SYSCALL(syscall_ppoll),
 	SYSCALL(syscall_sleep),
 	SYSCALL(syscall_futex_wait),
 	SYSCALL(syscall_futex_wake),

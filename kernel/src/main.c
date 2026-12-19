@@ -20,6 +20,10 @@
 #include <vfs/tmpfs.h>
 #include <vfs/vfs.h>
 
+#if defined(__x86_64__)
+#include <dev/ps2.h>
+#endif
+
 extern struct process *init_process;
 
 struct utsname system_uname = {
@@ -77,6 +81,9 @@ void kernel_main(struct handover *handover) {
 	streams_init();
 	console_init();
 	fbdev_init();
+#if defined(__x86_64__)
+	ps2_init();
+#endif
 
 	if (handover->ramdisk_address == NULL || handover->ramdisk_size == 0) {
 		PANIC("No ramdisk was provided\r\n");

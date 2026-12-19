@@ -21,8 +21,10 @@ struct tmpfs_resource {
 	char *symlink_target;
 };
 
-static ssize_t tmpfs_read(struct resource *this, void *buffer, size_t length,
-						  off_t offset) {
+static ssize_t tmpfs_read(struct resource *this, struct resource_handle *handle,
+						  void *buffer, size_t length, off_t offset) {
+	(void)handle;
+
 	if (offset < 0) {
 		return -EINVAL;
 	}
@@ -67,8 +69,10 @@ static ssize_t tmpfs_read(struct resource *this, void *buffer, size_t length,
 	return (ssize_t)to_read;
 }
 
-static ssize_t tmpfs_write(struct resource *this, const void *buffer,
+static ssize_t tmpfs_write(struct resource *this,
+						   struct resource_handle *handle, const void *buffer,
 						   size_t length, off_t offset) {
+	(void)handle;
 	if (offset < 0) {
 		return -EINVAL;
 	}

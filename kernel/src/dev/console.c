@@ -1,11 +1,11 @@
-#include "sched/process.h"
-
 #include <debug/debug.h>
 #include <dev/fb.h>
 #include <errno.h>
 #include <mm/virt.h>
+#include <sched/process.h>
 #include <termios.h>
 #include <vfs/devtmpfs.h>
+#include <vfs/poll.h>
 #include <vfs/resource.h>
 
 struct console_device {
@@ -16,10 +16,13 @@ struct console_device {
 };
 
 static struct console_device *console = NULL;
+static struct poll_event console_poll_event = {0};
 
-static ssize_t console_read(struct resource *this, void *buffer, size_t length,
-							off_t offset) {
+static ssize_t console_read(struct resource *this,
+							struct resource_handle *handle, void *buffer,
+							size_t length, off_t offset) {
 	(void)this;
+	(void)handle;
 	(void)buffer;
 	(void)length;
 	(void)offset;
@@ -27,11 +30,11 @@ static ssize_t console_read(struct resource *this, void *buffer, size_t length,
 	return -ENOSYS;
 }
 
-static ssize_t console_write(struct resource *this, const void *buffer,
+static ssize_t console_write(struct resource *this,
+							 struct resource_handle *handle, const void *buffer,
 							 size_t length, off_t offset) {
 	(void)this;
-	(void)buffer;
-	(void)length;
+	(void)handle;
 	(void)offset;
 
 	uint8_t *b = buffer;
@@ -46,7 +49,10 @@ static ssize_t console_write(struct resource *this, const void *buffer,
 	return length;
 }
 
-static int console_ioctl(struct resource *this, uint64_t op, uintptr_t arg) {
+static int console_ioctl(struct resource *this, struct resource_handle *handle,
+						 uint64_t op, uintptr_t arg) {
+	(void)handle;
+
 	ssize_t ret = 0;
 	struct process *running_proc = sched_get_running_thread()->mother_proc;
 	mutex_acquire(&this->lock);
@@ -91,6 +97,18 @@ static int console_ioctl(struct resource *this, uint64_t op, uintptr_t arg) {
 	return ret;
 }
 
+static short console_poll(struct resource *res, struct poll_table *table,
+						  short events) {
+	(void)res;
+	poll_wait(table, &console_poll_event);
+
+	short revents = 0;
+
+	revents |= POLLOUT;
+
+	return revents & (events | POLLERR | POLLHUP | POLLNVAL);
+}
+
 void console_init(void) {
 	console = resource_create(sizeof(struct console_device), 'lsnC');
 
@@ -101,6 +119,7 @@ void console_init(void) {
 	console->res.ops.write = console_write;
 	console->res.ops.read = console_read;
 	console->res.ops.ioctl = console_ioctl;
+	console->res.ops.poll = console_poll;
 
 	console->res.stat.st_size = 0;
 	console->res.stat.st_blocks = 0;

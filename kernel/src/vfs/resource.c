@@ -7,9 +7,11 @@
 #include <vfs/resource.h>
 #include <vfs/vfs.h>
 
-static ssize_t resource_stub_read(struct resource *this, void *buffer,
+static ssize_t resource_stub_read(struct resource *this,
+								  struct resource_handle *handle, void *buffer,
 								  size_t length, off_t offset) {
 	(void)this;
+	(void)handle;
 	(void)buffer;
 	(void)length;
 	(void)offset;
@@ -17,9 +19,12 @@ static ssize_t resource_stub_read(struct resource *this, void *buffer,
 	return -ENOSYS;
 }
 
-static ssize_t resource_stub_write(struct resource *this, const void *buffer,
-								   size_t length, off_t offset) {
+static ssize_t resource_stub_write(struct resource *this,
+								   struct resource_handle *handle,
+								   const void *buffer, size_t length,
+								   off_t offset) {
 	(void)this;
+	(void)handle;
 	(void)buffer;
 	(void)length;
 	(void)offset;
@@ -27,8 +32,10 @@ static ssize_t resource_stub_write(struct resource *this, const void *buffer,
 	return -ENOSYS;
 }
 
-int resource_stub_ioctl(struct resource *this, uint64_t op, uintptr_t arg) {
+int resource_stub_ioctl(struct resource *this, struct resource_handle *handle,
+						uint64_t op, uintptr_t arg) {
 	(void)this;
+	(void)handle;
 	(void)op;
 	(void)arg;
 
