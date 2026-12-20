@@ -3,6 +3,7 @@
 #include <mm/alloc.h>
 #include <mm/phys.h>
 #include <mm/virt.h>
+#include <sched/timer.h>
 #include <stdatomic.h>
 #include <sys/stat.h>
 #include <vfs/pc.h>
@@ -197,6 +198,11 @@ static struct vfs_node *tmpfs_create(struct vfs_filesystem *fs,
 	tmp_res->res.stat.st_nlink = 1;
 	tmp_res->res.stat.st_blksize = PAGE_SIZE;
 
+	uint64_t now = timer_get_ns() + time_at_boot * ONE_SECOND_IN_NS;
+	timer_time_to_timespec(now, &tmp_res->res.stat.st_atim);
+	timer_time_to_timespec(now, &tmp_res->res.stat.st_ctim);
+	timer_time_to_timespec(now, &tmp_res->res.stat.st_mtim);
+
 	node->res = &tmp_res->res;
 	node->fs = fs;
 
@@ -241,6 +247,11 @@ static struct vfs_node *tmpfs_symlink(struct vfs_filesystem *fs,
 	tmp_res->res.stat.st_size = target_len;
 	tmp_res->res.stat.st_nlink = 1;
 	tmp_res->res.stat.st_blksize = PAGE_SIZE;
+
+	uint64_t now = timer_get_ns() + time_at_boot * ONE_SECOND_IN_NS;
+	timer_time_to_timespec(now, &tmp_res->res.stat.st_atim);
+	timer_time_to_timespec(now, &tmp_res->res.stat.st_ctim);
+	timer_time_to_timespec(now, &tmp_res->res.stat.st_mtim);
 
 	node->res = &tmp_res->res;
 	node->fs = fs;

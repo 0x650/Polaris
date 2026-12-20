@@ -1,5 +1,6 @@
 #include <debug/debug.h>
 #include <dev/fb.h>
+#include <dev/tty/console.h>
 #include <errno.h>
 #include <mm/virt.h>
 #include <sched/process.h>
@@ -135,7 +136,7 @@ void console_init(void) {
 	console->term.c_cc[VEOF] = CTRL('D');
 	console->term.c_cc[VSUSP] = CTRL('Z');
 
-	devtmpfs_add_device((struct resource *)console, "console");
+	devtmpfs_add_device((struct resource *)console, "console", NULL);
 	resource_unref((struct resource *)console);
 
 	fb_clear();

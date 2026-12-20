@@ -1,8 +1,10 @@
 #include <asm/asm.h>
+#include <debug/debug.h>
 #include <dev/ps2.h>
 #include <errno.h>
 #include <io/ports.h>
 #include <klibc/mem.h>
+#include <klibc/ringbuffer.h>
 #include <sched/event.h>
 #include <sched/sched.h>
 #include <sched/thread.h>
@@ -42,55 +44,43 @@ void ps2_write_config(uint8_t value) {
 }
 
 static struct ps2_keyboard *keyboard_resource = NULL;
-static bool new_input = false;
 static struct event keyboard_event = {0};
+static struct event keyboard_interrupt_event = {0};
+
+static uint8_t keystrokes[512] = {0};
+static struct ringbuffer keystrokes_buffer = {.buffer = keystrokes,
+											  .length = sizeof(keystrokes),
+											  .used = 0,
+											  .read_ptr = 0,
+											  .write_ptr = 0};
 
 static ssize_t keyboard_dev_read(struct resource *this,
 								 struct resource_handle *handle, void *buf,
 								 size_t count, off_t offset) {
-	(void)this;
 	(void)offset;
-	if (count < 2) {
-		return -EINVAL;
+	if (count == 0) {
+		return 0;
 	}
 
 	mutex_acquire(&this->lock);
 
-	ssize_t ret = 0;
-	if (!__atomic_load_n(&new_input, __ATOMIC_ACQUIRE)) {
-		mutex_release(&this->lock);
-		if (handle->flags & O_NONBLOCK) {
+	while (ringbuffer_is_empty(&keystrokes_buffer)) {
+		if ((handle->flags & O_NONBLOCK) != 0) {
+			mutex_release(&this->lock);
 			return -EAGAIN;
 		}
+
 		event_reset(&keyboard_event);
+		mutex_release(&this->lock);
+
 		event_wait(&keyboard_event);
 		mutex_acquire(&this->lock);
 	}
 
-	new_input = false;
-	uint8_t data[2] = {0};
-	data[0] = ps2_read();
-	ret = 1;
+	size_t bytes_read = ringbuffer_read(&keystrokes_buffer, buf, count);
 
-	if (data[0] == 0xe0) {
-		if (!new_input) {
-			mutex_release(&this->lock);
-			if (handle->flags & O_NONBLOCK) {
-				return -EAGAIN;
-			}
-			event_reset(&keyboard_event);
-			event_wait(&keyboard_event);
-			mutex_acquire(&this->lock);
-		}
-
-		new_input = false;
-		data[1] = ps2_read();
-		ret = 2;
-	}
-
-	memcpy(buf, data, ret);
 	mutex_release(&this->lock);
-	return ret;
+	return (ssize_t)bytes_read;
 }
 
 static short keyboard_dev_poll(struct resource *res, struct poll_table *table,
@@ -101,7 +91,7 @@ static short keyboard_dev_poll(struct resource *res, struct poll_table *table,
 	short revents = 0;
 
 	mutex_acquire(&res->lock);
-	if (new_input) {
+	if (!ringbuffer_is_empty(&keystrokes_buffer)) {
 		revents |= POLLIN;
 	}
 	mutex_release(&res->lock);
@@ -112,11 +102,34 @@ static short keyboard_dev_poll(struct resource *res, struct poll_table *table,
 	return revents & (events | POLLERR | POLLHUP | POLLNVAL);
 }
 
+static void keyboard_interrupt_thread(void) {
+	for (;;) {
+		event_reset(&keyboard_interrupt_event);
+
+		bool pushed = false;
+		while ((inb(0x64) & 1) != 0) {
+			uint8_t status = inb(0x64);
+			uint8_t data = inb(0x60);
+
+			mutex_acquire(&keyboard_resource->res.lock);
+			if (ringbuffer_write(&keystrokes_buffer, &data, 1) > 0) {
+				pushed = true;
+			}
+			mutex_release(&keyboard_resource->res.lock);
+		}
+
+		if (pushed) {
+			event_trigger(&keyboard_event);
+			poll_event_trigger(&keyboard_resource->event);
+		}
+
+		event_wait(&keyboard_interrupt_event);
+	}
+}
+
 static void keyboard_interrupt_handler(registers_t *r) {
 	(void)r;
-	new_input = true;
-	event_trigger(&keyboard_event);
-	poll_event_trigger(&keyboard_resource->event);
+	event_trigger(&keyboard_interrupt_event);
 	apic_eoi();
 }
 
@@ -128,10 +141,6 @@ void ps2_init(void) {
 	uint8_t ps2_config = ps2_read_config();
 	// Enable keyboard interrupt and keyboard scancode translation
 	ps2_config |= (1 << 0) | (1 << 6);
-	// Enable mouse interrupt if any
-	if ((ps2_config & (1 << 5)) != 0) {
-		ps2_config |= (1 << 1);
-	}
 	ps2_write_config(ps2_config);
 
 	// Enable keyboard port
@@ -142,11 +151,18 @@ void ps2_init(void) {
 		keyboard_resource->res.ops.read = keyboard_dev_read;
 		keyboard_resource->res.ops.poll = keyboard_dev_poll;
 
-		devtmpfs_add_device((struct resource *)keyboard_resource,
-							"ps2keyboard");
+		devtmpfs_add_device((struct resource *)keyboard_resource, "ps2keyboard",
+							NULL);
 		resource_unref((struct resource *)keyboard_resource);
 	}
 
 	isr_register_handler(64, keyboard_interrupt_handler);
 	ioapic_redirect_irq(1, 64);
+
+	struct thread *keyboard_thrd =
+		thread_new_interrupt((uintptr_t)keyboard_interrupt_thread, 0);
+
+	if (keyboard_thrd != NULL) {
+		sched_enqueue_new_thread(keyboard_thrd);
+	}
 }

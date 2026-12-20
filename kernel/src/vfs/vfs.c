@@ -3,6 +3,7 @@
 #include <klibc/mem.h>
 #include <mm/alloc.h>
 #include <stddef.h>
+#include <vfs/pc.h>
 #include <vfs/resource.h>
 #include <vfs/vfs.h>
 
@@ -52,16 +53,21 @@ struct vfs_node *vfs_create_node(const char *name, struct vfs_node *parent) {
 }
 
 void vfs_destroy_node(struct vfs_node *node) {
-	if (node->name != NULL) {
-		kfree(node->name, 'NVSF');
-	}
-	if (node->parent) {
+	if (node->parent != NULL) {
 		mutex_acquire(&node->parent->lock);
 		node->parent->child_nodes_count--;
 		llist_node_delete(&node->parent->child_nodes, &node->links);
 		mutex_release(&node->parent->lock);
 	}
-	resource_unref(node->res);
+
+	if (node->name != NULL) {
+		kfree(node->name, 'NVSF');
+	}
+
+	if (node->res != NULL) {
+		resource_unref(node->res);
+	}
+
 	kfree(node, ' SFV');
 }
 
@@ -735,12 +741,127 @@ ssize_t vfs_seek(struct resource_handle *handle, off_t offset, int whence) {
 	return new_pos;
 }
 
-ssize_t vfs_ioctl(struct resource_handle *handle, int request, uintptr_t arg) {
+ssize_t vfs_ioctl(struct resource_handle *handle, uint64_t request,
+				  uintptr_t arg) {
 	if (handle == NULL || handle->res == NULL) {
 		return -EBADF;
 	}
 
 	return handle->res->ops.ioctl(handle->res, handle, request, arg);
+}
+
+static unsigned char vfs_mode_to_dtype(mode_t mode) {
+	switch (mode & S_IFMT) {
+		case S_IFREG:
+			return DT_REG;
+		case S_IFDIR:
+			return DT_DIR;
+		case S_IFCHR:
+			return DT_CHR;
+		case S_IFBLK:
+			return DT_BLK;
+		case S_IFIFO:
+			return DT_FIFO;
+		case S_IFLNK:
+			return DT_LNK;
+		case S_IFSOCK:
+			return DT_SOCK;
+		default:
+			return DT_UNKNOWN;
+	}
+}
+
+static bool vfs_write_in_dirent_entry(uint8_t *buf, size_t size, size_t *offset,
+									  ino_t ino, off_t next_pos,
+									  unsigned char type, const char *name) {
+	size_t name_len = strlen(name);
+	size_t reclen =
+		ALIGN_UP(__builtin_offsetof(struct dirent, d_name) + name_len + 1, 8);
+
+	if (*offset + reclen > size) {
+		return false;
+	}
+
+	struct dirent *ent = (struct dirent *)(buf + *offset);
+	memzero(ent, reclen);
+	ent->d_ino = ino;
+	ent->d_off = next_pos;
+	ent->d_reclen = (unsigned short)reclen;
+	ent->d_type = type;
+	memcpy(ent->d_name, name, name_len + 1);
+
+	*offset += reclen;
+	return true;
+}
+
+ssize_t vfs_readdir(struct resource_handle *handle, void *buffer,
+					size_t length) {
+	if (handle == NULL || handle->res == NULL) {
+		return -EBADF;
+	}
+	if (handle->node == NULL || !S_ISDIR(handle->res->stat.st_mode)) {
+		return -ENOTDIR;
+	}
+
+	struct vfs_node *dir = vfs_resolve_mount(handle->node);
+	uint8_t *out = buffer;
+	size_t bytes_written = 0;
+
+	mutex_acquire(&dir->lock);
+
+	if (handle->position == 0) {
+		ino_t ino = dir->res != NULL ? dir->res->stat.st_ino : 0;
+		if (!vfs_write_in_dirent_entry(out, length, &bytes_written, ino, 1,
+									   DT_DIR, ".")) {
+			mutex_release(&dir->lock);
+			return -EINVAL;
+		}
+		handle->position = 1;
+	}
+
+	if (handle->position == 1) {
+		struct vfs_node *parent =
+			dir->parent != NULL ? vfs_resolve_mount(dir->parent) : dir;
+		ino_t ino = parent->res != NULL ? parent->res->stat.st_ino : 0;
+		if (!vfs_write_in_dirent_entry(out, length, &bytes_written, ino, 2,
+									   DT_DIR, "..")) {
+			mutex_release(&dir->lock);
+			return bytes_written > 0 ? (ssize_t)bytes_written : -EINVAL;
+		}
+		handle->position = 2;
+	}
+
+	off_t idx = 2;
+	LLIST_FOR_EACH_SAFE(dir->child_nodes, current, next) {
+		struct vfs_node *child = CONTAINER_OF(current, struct vfs_node, links);
+
+		if (idx < handle->position) {
+			idx++;
+			continue;
+		}
+
+		struct vfs_node *resolved = vfs_resolve_mount(child);
+		ino_t ino = resolved->res != NULL ? resolved->res->stat.st_ino : 0;
+		unsigned char dtype =
+			resolved->res != NULL
+				? vfs_mode_to_dtype(resolved->res->stat.st_mode)
+				: DT_UNKNOWN;
+
+		if (!vfs_write_in_dirent_entry(out, length, &bytes_written, ino,
+									   idx + 1, dtype, child->name)) {
+			if (bytes_written == 0) {
+				mutex_release(&dir->lock);
+				return -EINVAL;
+			}
+			break;
+		}
+
+		idx++;
+		handle->position = idx;
+	}
+
+	mutex_release(&dir->lock);
+	return (ssize_t)bytes_written;
 }
 
 struct resource_handle *vfs_clone_handle(struct resource_handle *src) {
@@ -980,7 +1101,7 @@ ssize_t syscall_seek(void *ctx, int fd, off_t offset, int whence) {
 	return vfs_seek(handle, offset, whence);
 }
 
-ssize_t syscall_ioctl(void *ctx, int fd, int request, uintptr_t arg) {
+ssize_t syscall_ioctl(void *ctx, int fd, uint64_t request, uintptr_t arg) {
 	(void)ctx;
 
 	struct thread *running_thread = sched_get_running_thread();
@@ -1053,6 +1174,24 @@ int syscall_getcwd(void *ctx, char *buf, size_t size) {
 	return 0;
 }
 
+ssize_t syscall_readdir(void *ctx, int fd, void *buffer, size_t length) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	if (!virt_validate_pointer(running_proc->addr_space, buffer, length)) {
+		return -EFAULT;
+	}
+
+	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, fd);
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	return vfs_readdir(handle, buffer, length);
+}
+
 int syscall_chdir(void *ctx, const char *path) {
 	(void)ctx;
 
@@ -1102,7 +1241,8 @@ int syscall_fcntl(void *ctx, int fd, int request, uintptr_t arg) {
 				vfs_close(cloned_handle);
 				return ret;
 			}
-			cloned_handle->flags = (int)arg & FILE_DESCRIPTOR_FLAGS_MASK;
+			cloned_handle->flags |= (int)arg & FILE_DESCRIPTOR_FLAGS_MASK;
+			cloned_handle->flags &= ~O_CLOEXEC;
 			running_proc->res_handles[ret] = cloned_handle;
 
 			mutex_release(&running_proc->lock);
@@ -1121,7 +1261,7 @@ int syscall_fcntl(void *ctx, int fd, int request, uintptr_t arg) {
 				vfs_close(cloned_handle);
 				return ret;
 			}
-			cloned_handle->flags = (int)arg & FILE_DESCRIPTOR_FLAGS_MASK;
+			cloned_handle->flags |= (int)arg & FILE_DESCRIPTOR_FLAGS_MASK;
 			cloned_handle->flags |= O_CLOEXEC;
 			running_proc->res_handles[ret] = cloned_handle;
 
@@ -1157,6 +1297,10 @@ int syscall_dup3(void *ctx, int oldfd, int newfd, int flags) {
 		return -EINVAL;
 	}
 
+	if (newfd < 0 || newfd >= MAX_RESOURCE_HANDLES) {
+		return -EBADF;
+	}
+
 	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, oldfd);
 
 	if (handle == NULL) {
@@ -1168,15 +1312,30 @@ int syscall_dup3(void *ctx, int oldfd, int newfd, int flags) {
 		return -ENOMEM;
 	}
 
-	handle->flags = flags & FILE_DESCRIPTOR_FLAGS_MASK;
+	cloned_handle->flags |= (flags & FILE_DESCRIPTOR_FLAGS_MASK);
 
 	mutex_acquire(&running_proc->lock);
 	struct resource_handle *existing_handle = running_proc->res_handles[newfd];
-	if (existing_handle != NULL) {
-		vfs_close(existing_handle);
-	}
 	running_proc->res_handles[newfd] = cloned_handle;
 	mutex_release(&running_proc->lock);
 
+	if (existing_handle != NULL) {
+		vfs_close(existing_handle);
+	}
+
 	return newfd;
+}
+
+int syscall_fsync(void *ctx, int fd) {
+	(void)ctx;
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	struct resource_handle *handle = vfs_get_handle_for_fd(running_proc, fd);
+	if (handle == NULL) {
+		return -EBADF;
+	}
+
+	return pc_flush_resource(handle->res);
 }

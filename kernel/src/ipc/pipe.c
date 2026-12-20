@@ -28,10 +28,6 @@ static ssize_t pipe_read(struct resource *res,
 						 struct resource_handle *res_handle, void *buffer,
 						 size_t length, off_t offset) {
 	(void)offset;
-	if (length == 0) {
-		return 0;
-	}
-
 	struct pipe *p = (struct pipe *)res;
 
 	mutex_acquire(&res->lock);
@@ -69,9 +65,6 @@ static ssize_t pipe_write(struct resource *res,
 						  struct resource_handle *res_handle,
 						  const void *buffer, size_t length, off_t offset) {
 	(void)offset;
-	if (length == 0) {
-		return 0;
-	}
 
 	struct pipe *p = (struct pipe *)res;
 	size_t total = 0;
@@ -84,8 +77,8 @@ static ssize_t pipe_write(struct resource *res,
 			return total > 0 ? (ssize_t)total : -EPIPE;
 		}
 
-		size_t chunk = ringbuffer_write(&p->rb, (const uint8_t *)buffer + total,
-										length - total);
+		size_t chunk =
+			ringbuffer_write(&p->rb, (uint8_t *)buffer + total, length - total);
 		if (chunk > 0) {
 			total += chunk;
 			mutex_release(&res->lock);
@@ -228,11 +221,11 @@ int syscall_pipe(void *ctx, int *fds, int flags) {
 
 	int fd_r = vfs_get_fd_for_process(running_proc);
 	if (fd_r < 0) {
-		mutex_release(&running_proc->lock);
 		vfs_close(handle_r);
 		vfs_close(handle_w);
 		resource_unref((struct resource *)p);
 
+		mutex_release(&running_proc->lock);
 		return fd_r;
 	}
 	running_proc->res_handles[fd_r] = handle_r;

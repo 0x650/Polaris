@@ -79,7 +79,7 @@ void streams_init(void) {
 	null_dev->stat.st_blocks = 0;
 	null_dev->stat.st_blksize = 4096;
 
-	devtmpfs_add_device(null_dev, "null");
+	devtmpfs_add_device(null_dev, "null", NULL);
 	resource_unref(null_dev);
 
 	struct resource *zero_dev =
@@ -91,7 +91,7 @@ void streams_init(void) {
 	zero_dev->stat.st_blocks = 0;
 	zero_dev->stat.st_blksize = 4096;
 
-	devtmpfs_add_device(zero_dev, "zero");
+	devtmpfs_add_device(zero_dev, "zero", NULL);
 	resource_unref(zero_dev);
 
 	struct resource *full_dev =
@@ -102,6 +102,6 @@ void streams_init(void) {
 	full_dev->stat.st_size = 0;
 	full_dev->stat.st_blocks = 0;
 	full_dev->stat.st_blksize = 4096;
-	devtmpfs_add_device(full_dev, "full");
+	devtmpfs_add_device(full_dev, "full", NULL);
 	resource_unref(full_dev);
 }

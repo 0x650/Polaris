@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <klibc/mem.h>
 #include <mm/alloc.h>
+#include <sched/timer.h>
 #include <stdatomic.h>
 #include <sys/stat.h>
 #include <vfs/devtmpfs.h>
@@ -105,6 +106,11 @@ static struct vfs_node *devtmpfs_symlink(struct vfs_filesystem *fs,
 	devtmpfs_res->res.stat.st_nlink = 1;
 	devtmpfs_res->res.stat.st_blksize = PAGE_SIZE;
 
+	uint64_t now = timer_get_ns() + time_at_boot * ONE_SECOND_IN_NS;
+	timer_time_to_timespec(now, &devtmpfs_res->res.stat.st_atim);
+	timer_time_to_timespec(now, &devtmpfs_res->res.stat.st_ctim);
+	timer_time_to_timespec(now, &devtmpfs_res->res.stat.st_mtim);
+
 	node->res = &devtmpfs_res->res;
 	node->fs = fs;
 	return node;
@@ -123,18 +129,23 @@ static int devtmpfs_mount(struct vfs_node *source, const char *name,
 	return 0;
 }
 
-int devtmpfs_add_device(struct resource *res, const char *name) {
+int devtmpfs_add_device(struct resource *res, const char *name,
+						struct vfs_node *parent_node) {
 	if (devtmpfs_root == NULL || res == NULL || name == NULL) {
 		return -EINVAL;
 	}
 
+	if (parent_node == NULL) {
+		parent_node = devtmpfs_root;
+	}
+
 	struct vfs_node *existing = NULL;
-	if (vfs_path_to_node(devtmpfs_root, devtmpfs_root, name, 0, 0, &existing) ==
+	if (vfs_path_to_node(devtmpfs_root, parent_node, name, 0, 0, &existing) ==
 		0) {
 		return -EEXIST;
 	}
 
-	struct vfs_node *node = vfs_create_node(name, devtmpfs_root);
+	struct vfs_node *node = vfs_create_node(name, parent_node);
 	if (node == NULL) {
 		return -ENOMEM;
 	}
@@ -149,19 +160,28 @@ int devtmpfs_add_device(struct resource *res, const char *name) {
 	}
 	res->stat.st_nlink = 1;
 
+	uint64_t now = timer_get_ns() + time_at_boot * ONE_SECOND_IN_NS;
+	timer_time_to_timespec(now, &res->stat.st_atim);
+	timer_time_to_timespec(now, &res->stat.st_ctim);
+	timer_time_to_timespec(now, &res->stat.st_mtim);
+
 	node->res = res;
 	node->fs = &devtmpfs.fs;
 
 	return 0;
 }
 
-int devtmpfs_remove_device(const char *name) {
+int devtmpfs_remove_device(const char *name, struct vfs_node *parent_node) {
 	if (devtmpfs_root == NULL || name == NULL) {
 		return -EINVAL;
 	}
 
+	if (parent_node == NULL) {
+		parent_node = devtmpfs_root;
+	}
+
 	struct vfs_node *node = NULL;
-	int ret = vfs_path_to_node(devtmpfs_root, devtmpfs_root, name, 0, 0, &node);
+	int ret = vfs_path_to_node(devtmpfs_root, parent_node, name, 0, 0, &node);
 	if (ret < 0) {
 		return ret;
 	}
@@ -191,4 +211,8 @@ void devtmpfs_init(void) {
 	}
 
 	vfs_register_filesystem("devtmpfs", devtmpfs_mount);
+}
+
+struct vfs_node *devtmpfs_create_dir(char *name) {
+	return devtmpfs_create(&devtmpfs.fs, devtmpfs_root, name, S_IFDIR | 0755);
 }

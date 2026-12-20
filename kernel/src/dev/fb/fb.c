@@ -220,7 +220,7 @@ void fbdev_init(void) {
 
 	framebuffer_device->ops.get_page = fbdev_get_page;
 
-	devtmpfs_add_device(framebuffer_device, "fbdev");
+	devtmpfs_add_device(framebuffer_device, "fbdev", NULL);
 	resource_unref(framebuffer_device);
 
 	int ret = vfs_symlink(NULL, NULL, "/dev/fbdev", "/dev/fb0");

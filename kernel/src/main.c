@@ -1,8 +1,9 @@
 #include <asm/asm.h>
 #include <debug/debug.h>
-#include <dev/console.h>
 #include <dev/fb.h>
 #include <dev/streams.h>
+#include <dev/tty/console.h>
+#include <dev/tty/pty.h>
 #include <errno.h>
 #include <handover.h>
 #include <klibc/elf.h>
@@ -23,8 +24,6 @@
 #if defined(__x86_64__)
 #include <dev/ps2.h>
 #endif
-
-extern struct process *init_process;
 
 struct utsname system_uname = {
 	.sysname = "Polaris",
@@ -80,10 +79,13 @@ void kernel_main(struct handover *handover) {
 
 	streams_init();
 	console_init();
+	pty_init();
 	fbdev_init();
 #if defined(__x86_64__)
 	ps2_init();
 #endif
+
+	vfs_dump_node(NULL);
 
 	if (handover->ramdisk_address == NULL || handover->ramdisk_size == 0) {
 		PANIC("No ramdisk was provided\r\n");
