@@ -14,6 +14,9 @@ bool print_to_fb = true;
 
 static struct spinlock print_lock = {0};
 
+extern struct page_list phys_free_pages_list;
+extern struct page_list phys_zeroed_pages_list;
+
 void kprintf(const char *fmt, ...) {
 	va_list args = {0};
 
@@ -76,6 +79,9 @@ void panic_(const char *filename, int line, uintptr_t ip, uintptr_t bp,
 				running_thread->mother_proc->name,
 				running_thread->mother_proc->pid);
 	}
+
+	printf_("Free pages: %zu Zeroed pages: %zu\r\n", phys_free_pages_list.count,
+			phys_zeroed_pages_list.count);
 
 	backtrace(ip, bp);
 
