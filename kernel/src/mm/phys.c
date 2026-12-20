@@ -14,6 +14,20 @@ static struct event zero_page_event = {0};
 
 #define ZEROED_PAGE_THRESHOLD 30
 
+static struct page *phys_pop_page_from_page_list(struct page_list *list) {
+	spinlock_acquire(&list->lock);
+	llist_node_t *entry = llist_pop_front(&list->page_list);
+	if (entry != NULL) {
+		__atomic_sub_fetch(&list->count, 1, __ATOMIC_RELEASE);
+	}
+	spinlock_release(&list->lock);
+
+	if (entry == NULL) {
+		return NULL;
+	}
+	return CONTAINER_OF(entry, struct page, page_links);
+}
+
 void phys_zero_page_thread(void) {
 	for (;;) {
 		if (__atomic_load_n(&phys_zeroed_pages_list.count, __ATOMIC_ACQUIRE) >
@@ -22,20 +36,12 @@ void phys_zero_page_thread(void) {
 			event_wait(&zero_page_event);
 		}
 
-		spinlock_acquire(&phys_free_pages_list.lock);
+		struct page *p = phys_pop_page_from_page_list(&phys_free_pages_list);
 
-		llist_node_t *entry = llist_pop_front(&phys_free_pages_list.page_list);
-		if (entry != NULL) {
-			phys_free_pages_list.count--;
-		}
-
-		spinlock_release(&phys_free_pages_list.lock);
-
-		if (entry == NULL) {
+		if (p == NULL) {
 			continue;
 		}
 
-		struct page *p = CONTAINER_OF(entry, struct page, page_links);
 		memzero(virt_phys_to_virt(p->page_frame_number << PAGE_SHIFT),
 				PAGE_SIZE);
 		p->usage = PAGE_USAGE_ZEROED;
@@ -50,23 +56,16 @@ void phys_zero_page_thread(void) {
 }
 
 uint64_t phys_alloc(enum page_usage usage) {
-	struct page_list *try_from = &phys_free_pages_list;
+	struct page *p = phys_pop_page_from_page_list(&phys_free_pages_list);
 
-	if (__atomic_load_n(&try_from->count, __ATOMIC_ACQUIRE) == 0) {
-		try_from = &phys_zeroed_pages_list;
+	if (p == NULL) {
+		p = phys_pop_page_from_page_list(&phys_zeroed_pages_list);
+
+		if (p == NULL) {
+			return 0;
+		}
 	}
 
-	if (__atomic_load_n(&try_from->count, __ATOMIC_ACQUIRE) == 0) {
-		return 0;
-	}
-
-	spinlock_acquire(&try_from->lock);
-	llist_node_t *entry = llist_pop_front(&try_from->page_list);
-	__atomic_sub_fetch(&try_from->count, 1, __ATOMIC_RELEASE);
-
-	spinlock_release(&try_from->lock);
-
-	struct page *p = CONTAINER_OF(entry, struct page, page_links);
 	p->usage = usage;
 	p->reference_count++;
 
@@ -80,25 +79,18 @@ uint64_t phys_alloc_zeroed(enum page_usage usage, bool *zeroed) {
 
 	*zeroed = true;
 
-	struct page_list *try_from = &phys_zeroed_pages_list;
+	struct page *p = phys_pop_page_from_page_list(&phys_zeroed_pages_list);
 
-	if (__atomic_load_n(&try_from->count, __ATOMIC_ACQUIRE) == 0) {
-		try_from = &phys_free_pages_list;
+	if (p == NULL) {
 		*zeroed = false;
-		event_trigger(&zero_page_event);
+
+		p = phys_pop_page_from_page_list(&phys_free_pages_list);
+
+		if (p == NULL) {
+			return 0;
+		}
 	}
 
-	if (__atomic_load_n(&try_from->count, __ATOMIC_ACQUIRE) == 0) {
-		return 0;
-	}
-
-	spinlock_acquire(&try_from->lock);
-	llist_node_t *entry = llist_pop_front(&try_from->page_list);
-	__atomic_sub_fetch(&try_from->count, 1, __ATOMIC_RELEASE);
-
-	spinlock_release(&try_from->lock);
-
-	struct page *p = CONTAINER_OF(entry, struct page, page_links);
 	p->usage = usage;
 	p->reference_count++;
 

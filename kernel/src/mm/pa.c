@@ -121,9 +121,10 @@ void pa_destroy(struct page_array *pa, bool free_pages) {
 
 void *pa_map_in_hyperspace(struct page_array *pa) {
 	mutex_acquire(&pa->lock);
+	mutex_acquire(&kernel_address_space.lock);
 
-	uintptr_t base = __atomic_fetch_add(
-		&hyperspace_ptr, pa->page_count << PAGE_SHIFT, __ATOMIC_SEQ_CST);
+	uintptr_t base = hyperspace_ptr;
+	hyperspace_ptr += pa->page_count << PAGE_SHIFT;
 
 	RBTREE_FOR_EACH_SAFE(pa->pages, node, next) {
 		struct page_array_node *page_node =
@@ -137,12 +138,15 @@ void *pa_map_in_hyperspace(struct page_array *pa) {
 					  PT_FLAG_PRESENT | PT_FLAG_WRITE, false);
 	}
 
+	mutex_release(&kernel_address_space.lock);
 	mutex_release(&pa->lock);
 	return (void *)base;
 }
 
 void pa_unmap_hyperspace(struct page_array *pa, uintptr_t base) {
 	mutex_acquire(&pa->lock);
+	mutex_acquire(&kernel_address_space.lock);
+
 	RBTREE_FOR_EACH_SAFE(pa->pages, node, next) {
 		struct page_array_node *page_node =
 			CONTAINER_OF(node, struct page_array_node, node);
@@ -152,5 +156,7 @@ void pa_unmap_hyperspace(struct page_array *pa, uintptr_t base) {
 		virt_unmap_page(kernel_address_space.directory_base,
 						base + (page_node->index << PAGE_SHIFT));
 	}
+	
+	mutex_release(&kernel_address_space.lock);
 	mutex_release(&pa->lock);
 }
