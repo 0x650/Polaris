@@ -109,6 +109,8 @@ static void smp_cpu_init(struct limine_mp_info *mp_info) {
 			if (prcb_local->lapic_id == mp_request.response->bsp_lapic_id) {
 				extended_context_size = c;
 				using_xsave = true;
+				kprintf(
+					"smp: Using xsave to store and restore extended state\r\n");
 			} else if (using_xsave && c != extended_context_size) {
 				PANIC("Unsupported multiple processor configuration");
 			}
@@ -274,6 +276,12 @@ int thread_setup_extended_context(struct thread *thrd) {
 	if (thrd->extended_context == NULL) {
 		return -ENOMEM;
 	}
+
+	memzero(thrd->extended_context, thrd->extended_context_size);
+
+	*(uint16_t *)(thrd->extended_context + FPU_FCW_OFFSET) = FPU_DEFAULT_FCW;
+	*(uint32_t *)(thrd->extended_context + FPU_MXCSR_OFFSET) =
+		FPU_DEFAULT_MXCSR;
 
 	return 0;
 }

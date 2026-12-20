@@ -304,6 +304,18 @@ void isr_handle(registers_t *r) {
 		return event_handlers[r->isrNumber](r);
 
 	if (r->isrNumber < 32) {
+		kprintf("Register dumps\r\n"
+				"RAX: %016lx RBX: %016lx RCX: %016lx RDX: %016lx\r\n"
+				"RSI: %016lx RDI: %016lx RBP: %016lx RSP: %016lx\r\n"
+				"R8:  %016lx R9:  %016lx R10: %016lx R11: %016lx\r\n"
+				"R12: %016lx R13: %016lx R14: %016lx R15: %016lx\r\n"
+				"RIP: %016lx RFLAGS: %016lx\r\n"
+				"CS:  %016lx SS:     %016lx\r\n"
+				"CORE: %016lx ISR: %016lx ERROR: %016lx\r\n",
+				r->rax, r->rbx, r->rcx, r->rdx, r->rsi, r->rdi, r->rbp, r->rsp,
+				r->r8, r->r9, r->r10, r->r11, r->r12, r->r13, r->r14, r->r15,
+				r->rip, r->rflags, r->cs, r->ss, r->core, r->isrNumber,
+				r->errorCode);
 		panic_(__FILE__, __LINE__, r->rip, r->rbp, "Unhandled Exception: %s",
 			   isr_exception_messages[r->isrNumber]);
 	}

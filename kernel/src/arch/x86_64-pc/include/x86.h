@@ -212,6 +212,11 @@
 #define CPL_USER 0x3
 #define CPL_KERNEL 0x0
 
+#define FPU_FCW_OFFSET 0
+#define FPU_MXCSR_OFFSET 24
+#define FPU_DEFAULT_FCW 0x37F
+#define FPU_DEFAULT_MXCSR 0x1F80
+
 static inline uint64_t rdmsr(uint32_t msr) {
 	uint32_t edx, eax;
 	asm volatile("rdmsr" : "=a"(eax), "=d"(edx) : "c"(msr) : "memory");
