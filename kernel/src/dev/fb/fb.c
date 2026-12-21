@@ -139,6 +139,7 @@ static struct page *fb_pages = NULL;
 
 static struct page *fbdev_get_page(struct resource *this, int flags,
 								   size_t page_idx) {
+	(void)flags;
 	mutex_acquire(&this->lock);
 	if (fb_pages == NULL) {
 		fb_pages = kmalloc(sizeof(struct page) *

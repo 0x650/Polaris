@@ -500,7 +500,7 @@ int vfs_open(struct vfs_node *root_node, struct vfs_node *cwd_node,
 }
 
 static char *vfs_get_name_from_path(const char *path) {
-	char *end = path;
+	char *end = (char *)path;
 	while (*end++)
 		;
 
@@ -510,7 +510,7 @@ static char *vfs_get_name_from_path(const char *path) {
 		}
 	}
 
-	return path;
+	return (char *)path;
 }
 
 static int vfs_resolve_parent(struct vfs_node *root_node,
@@ -940,6 +940,8 @@ struct resource_handle *vfs_get_handle_for_fd(struct process *proc, int fd) {
 // TODO: Add validate pointer checks for paths and other c strings passed to us.
 int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 				   mode_t mode) {
+	(void)ctx;
+
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
 
@@ -1001,6 +1003,8 @@ int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 
 int syscall_statat(void *ctx, int dir_fd, const char *path, int flags,
 				   struct stat *statbuf) {
+	(void)ctx;
+
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
 
@@ -1073,7 +1077,8 @@ ssize_t syscall_write(void *ctx, int fd, const void *buffer, size_t count) {
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
 
-	if (!virt_validate_pointer(running_proc->addr_space, buffer, count)) {
+	if (!virt_validate_pointer(running_proc->addr_space, (void *)buffer,
+							   count)) {
 		return -EFAULT;
 	}
 
@@ -1272,7 +1277,11 @@ int syscall_fcntl(void *ctx, int fd, int request, uintptr_t arg) {
 			return (handle->flags & O_CLOEXEC) != 0 ? O_CLOEXEC : 0;
 		}
 		case F_SETFD: {
-			handle->flags = (arg & O_CLOEXEC) != 0 ? O_CLOEXEC : 0;
+			if (((int)arg & FD_CLOEXEC) != 0) {
+				handle->flags |= O_CLOEXEC;
+			} else {
+				handle->flags &= ~O_CLOEXEC;
+			}
 			return 0;
 		}
 		case F_GETFL: {

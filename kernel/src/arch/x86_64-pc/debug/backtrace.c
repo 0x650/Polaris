@@ -13,7 +13,7 @@ void backtrace(uintptr_t ip, uintptr_t bp) {
 		elf_get_kernel_symbol_name_from_address((uint64_t)ip, &f_off);
 
 	if (f != NULL) {
-		printf_("Crashed at %p: <%s+%x>\r\n", ip, f, f_off);
+		printf_("Crashed at %p: <%s+%lx>\r\n", ip, f, f_off);
 	} else {
 		printf_("Crashed at %p\r\n", ip);
 	}
@@ -37,7 +37,7 @@ void backtrace(uintptr_t ip, uintptr_t bp) {
 
 		f = elf_get_kernel_symbol_name_from_address((uint64_t)rip, &f_off);
 		if (f != NULL) {
-			printf_("\t%p: <%s+%x>\r\n", rip, f, f_off);
+			printf_("\t%p: <%s+%lx>\r\n", rip, f, f_off);
 		} else {
 			printf_("\t%p\r\n", rip);
 		}

@@ -31,10 +31,10 @@ static ssize_t tmpfs_read(struct resource *this, struct resource_handle *handle,
 	}
 
 	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
-	mutex_acquire(&this->lock);
+	mutex_acquire(&tmp->res.lock);
 
 	if ((size_t)offset >= (size_t)this->stat.st_size) {
-		mutex_release(&this->lock);
+		mutex_release(&tmp->res.lock);
 		return 0;
 	}
 
@@ -42,7 +42,7 @@ static ssize_t tmpfs_read(struct resource *this, struct resource_handle *handle,
 	size_t to_read = length < available ? length : available;
 	size_t remaining = to_read;
 	size_t cur_off = (size_t)offset;
-	uint8_t *dst = (uint8_t *)buffer;
+	uint8_t *dst = buffer;
 
 	while (remaining > 0) {
 		size_t page_idx = cur_off >> PAGE_SHIFT;
@@ -56,8 +56,8 @@ static ssize_t tmpfs_read(struct resource *this, struct resource_handle *handle,
 		if (p == NULL) {
 			memzero(dst, chunk);
 		} else {
-			uint8_t *src = (uint8_t *)virt_phys_to_virt(p->page_frame_number
-														<< PAGE_SHIFT);
+			uint8_t *src =
+				virt_phys_to_virt(p->page_frame_number << PAGE_SHIFT);
 			memcpy(dst, src + page_off, chunk);
 		}
 
@@ -66,7 +66,7 @@ static ssize_t tmpfs_read(struct resource *this, struct resource_handle *handle,
 		remaining -= chunk;
 	}
 
-	mutex_release(&this->lock);
+	mutex_release(&tmp->res.lock);
 	return (ssize_t)to_read;
 }
 
@@ -79,11 +79,11 @@ static ssize_t tmpfs_write(struct resource *this,
 	}
 
 	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
-	mutex_acquire(&this->lock);
+	mutex_acquire(&tmp->res.lock);
 
 	size_t remaining = length;
 	size_t cur_off = (size_t)offset;
-	const uint8_t *src = (const uint8_t *)buffer;
+	const uint8_t *src = buffer;
 	size_t written = 0;
 
 	while (remaining > 0) {
@@ -96,7 +96,7 @@ static ssize_t tmpfs_write(struct resource *this,
 
 		struct page *p = pc_get_page(this, page_idx, true);
 		if (p == NULL) {
-			mutex_release(&this->lock);
+			mutex_release(&tmp->res.lock);
 			return -ENOMEM;
 		}
 
@@ -114,7 +114,7 @@ static ssize_t tmpfs_write(struct resource *this,
 	}
 	this->stat.st_blocks = (blkcnt_t)tmp->res.pc.pages->page_count;
 
-	mutex_release(&this->lock);
+	mutex_release(&tmp->res.lock);
 	return (ssize_t)written;
 }
 
@@ -132,7 +132,7 @@ static ssize_t tmpfs_readlink(struct resource *this, char *buf, size_t size) {
 
 static struct page *tmpfs_get_page(struct resource *this, int flags,
 								   size_t page_idx) {
-	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
+	(void)flags;
 	mutex_acquire(&this->lock);
 	struct page *p = pc_get_page(this, page_idx, true);
 	mutex_release(&this->lock);
@@ -171,7 +171,7 @@ static struct vfs_node *tmpfs_create(struct vfs_filesystem *fs,
 	if (S_ISREG(mode)) {
 		tmp_res->res.pc.pages = pa_new();
 		if (tmp_res->res.pc.pages == NULL) {
-			kfree(tmp_res, 'RFMT');
+			resource_unref((struct resource *)tmp_res);
 			return NULL;
 		}
 		tmp_res->res.ops.read = tmpfs_read;
@@ -183,10 +183,7 @@ static struct vfs_node *tmpfs_create(struct vfs_filesystem *fs,
 
 	struct vfs_node *node = vfs_create_node(name, parent);
 	if (node == NULL) {
-		if (tmp_res->res.pc.pages != NULL) {
-			pa_destroy(tmp_res->res.pc.pages, true);
-		}
-		kfree(tmp_res, 'RFMT');
+		resource_unref((struct resource *)tmp_res);
 		return NULL;
 	}
 
@@ -234,8 +231,7 @@ static struct vfs_node *tmpfs_symlink(struct vfs_filesystem *fs,
 
 	struct vfs_node *node = vfs_create_node(name, parent);
 	if (node == NULL) {
-		kfree(target_copy, 'LMYS');
-		kfree(tmp_res, 'RFMT');
+		resource_unref((struct resource *)tmp_res);
 		return NULL;
 	}
 

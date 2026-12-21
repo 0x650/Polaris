@@ -37,7 +37,7 @@ struct vfs_filesystem {
 };
 
 struct filesystem {
-	char *name;
+	const char *name;
 	int (*mount)(struct vfs_node *, const char *, struct vfs_node **);
 };
 

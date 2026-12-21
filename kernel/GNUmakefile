@@ -97,6 +97,7 @@ override CFLAGS += \
     -fno-PIC \
     -ffunction-sections \
     -fno-omit-frame-pointer \
+    -Wno-multichar \
     -fdata-sections \
     -m64 \
     -march=x86-64 \

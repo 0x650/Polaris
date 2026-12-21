@@ -93,7 +93,7 @@ static struct vfs_node *devtmpfs_symlink(struct vfs_filesystem *fs,
 	struct vfs_node *node = vfs_create_node(name, parent);
 	if (node == NULL) {
 		kfree(target_copy, 'LMYS');
-		kfree(devtmpfs_res, 'RDVD');
+		resource_unref((struct resource *)devtmpfs_res);
 		return NULL;
 	}
 
@@ -102,7 +102,7 @@ static struct vfs_node *devtmpfs_symlink(struct vfs_filesystem *fs,
 	devtmpfs_res->res.stat.st_ino =
 		__atomic_add_fetch(&devtmpfs->next_ino, 1, __ATOMIC_SEQ_CST);
 	devtmpfs_res->res.stat.st_mode = S_IFLNK | 0777;
-	devtmpfs_res->res.stat.st_size = target_len;
+	devtmpfs_res->res.stat.st_size = (off_t)target_len;
 	devtmpfs_res->res.stat.st_nlink = 1;
 	devtmpfs_res->res.stat.st_blksize = PAGE_SIZE;
 

@@ -7,8 +7,6 @@
 #include <vfs/resource.h>
 #include <vfs/vfs.h>
 
-#include <debug/debug.h>
-
 #define RINGBUFFER_BUFFER_SIZE 8192
 
 struct pipe {

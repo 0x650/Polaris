@@ -299,7 +299,6 @@ out_cleanup:
 		}
 	}
 
-out_free:
 	kfree(polled_resources, 'RSOP');
 	return ret;
 }

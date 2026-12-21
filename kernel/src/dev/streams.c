@@ -43,6 +43,7 @@ static ssize_t zero_write(struct resource *this, struct resource_handle *handle,
 	(void)handle;
 	(void)length;
 	(void)offset;
+	(void)buffer;
 
 	return length;
 }
