@@ -288,7 +288,7 @@ int syscall_waitpid(void *ctx, int pid, int *status, int options) {
 		}
 
 		ret = terminated_process->pid;
-		*status = terminated_process->exit_status;
+		*status = (terminated_process->exit_status & 0xff) << 8;
 		process_destroy(terminated_process);
 		return ret;
 	}
@@ -309,7 +309,7 @@ int syscall_waitpid(void *ctx, int pid, int *status, int options) {
 	}
 
 	ret = child_process->pid;
-	*status = child_process->exit_status;
+	*status = (child_process->exit_status & 0xff) << 8;
 	process_destroy(child_process);
 	return ret;
 }
