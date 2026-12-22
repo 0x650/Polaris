@@ -77,11 +77,13 @@ int syscall_openat(void *ctx, int dir_fd, const char *pathname, int flags,
 				   mode_t mode);
 int syscall_statat(void *ctx, int dir_fd, const char *path, int flags,
 				   struct stat *statbuf);
+ssize_t syscall_readlinkat(void *ctx, int dir_fd, const char *path,
+						   void *buffer, size_t max_size);
+int syscall_unlinkat(void *ctx, int dir_fd, const char *path, int flags);
 ssize_t syscall_read(void *ctx, int fd, void *buffer, size_t count);
 ssize_t syscall_write(void *ctx, int fd, const void *buffer, size_t count);
 ssize_t syscall_seek(void *ctx, int fd, off_t offset, int whence);
 ssize_t syscall_ioctl(void *ctx, int fd, uint64_t request, uintptr_t arg);
-int syscall_fstat(void *ctx, int fd, struct stat *statbuf);
 int syscall_fcntl(void *ctx, int fd, int request, uintptr_t arg);
 int syscall_close(void *ctx, int fd);
 int syscall_getcwd(void *ctx, char *buf, size_t size);
@@ -89,5 +91,6 @@ ssize_t syscall_readdir(void *ctx, int fd, void *buffer, size_t length);
 int syscall_chdir(void *ctx, const char *path);
 int syscall_dup3(void *ctx, int oldfd, int newfd, int flags);
 int syscall_fsync(void *ctx, int fd);
+void syscall_sync(void *ctx);
 
 #endif

@@ -143,7 +143,9 @@ static void tmpfs_destroy(struct resource *this) {
 	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
 	mutex_acquire(&this->lock);
 
-	pa_destroy(this->pc.pages, true);
+	if (this->pc.pages != NULL) {
+		pa_destroy(this->pc.pages, true);
+	}
 
 	if (tmp->symlink_target != NULL) {
 		kfree(tmp->symlink_target, 'LMYS');

@@ -10,6 +10,7 @@ static struct mutex wb_lock = {0};
 static llist_t dirty_resources = {0};
 static size_t total_dirty_pages = 0;
 static struct event wb_event = {0};
+static struct event synced_event = {0};
 
 struct page *pc_get_page(struct resource *res, size_t page_idx, bool create) {
 	struct page *p = pa_get_page_for_index(res->pc.pages, page_idx);
@@ -117,7 +118,7 @@ int pc_flush_resource(struct resource *res) {
 		ret = res->ops.write_page(res, page_node->page, idx);
 	}
 
-	return ret > 0 ? 0 : ret;
+	return ret;
 }
 
 void pc_dirty_page_writer_thread(void) {
@@ -134,6 +135,7 @@ void pc_dirty_page_writer_thread(void) {
 		mutex_release(&wb_lock);
 
 		if (res == NULL) {
+			event_trigger(&synced_event);
 			event_wait(&wb_event);
 			continue;
 		}
@@ -141,4 +143,14 @@ void pc_dirty_page_writer_thread(void) {
 		pc_flush_resource(res);
 		resource_unref(res);
 	}
+}
+
+void syscall_sync(void *ctx) {
+	(void)ctx;
+	mutex_acquire(&wb_lock);
+	event_reset(&synced_event);
+	mutex_release(&wb_lock);
+
+	event_trigger(&wb_event);
+	event_wait(&synced_event);
 }

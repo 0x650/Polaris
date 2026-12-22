@@ -238,7 +238,7 @@ ssize_t syscall_ppoll(void *ctx, struct pollfd *fds, size_t nfds,
 	}
 
 	while (ready == 0) {
-		struct timespec remaining_ts;
+		struct timespec remaining_ts = {0};
 		struct timespec *wait_timeout = NULL;
 
 		if (wakeup_time != UINT64_MAX) {

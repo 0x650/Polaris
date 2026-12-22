@@ -13,7 +13,7 @@ static inline uint64_t oct2int(const char *str, size_t len) {
 }
 
 void ramdisk_load(void *ramdisk, size_t length) {
-	struct ustar_header *current_file = (struct ustar_header *)ramdisk;
+	struct ustar_header *current_file = ramdisk;
 	char *name_override = NULL;
 
 	while (strncmp(current_file->magic, "ustar", 5) == 0 &&
@@ -63,6 +63,7 @@ void ramdisk_load(void *ramdisk, size_t length) {
 					kprintf("ramdisk: Failed to create directory %s: %d\r\n",
 							name, ret);
 				}
+				vfs_close(handle);
 				break;
 			}
 			case TAR_FILE_TYPE_SYMLINK:
