@@ -1,6 +1,12 @@
+#include <asm/asm.h>
 #include <debug/debug.h>
+#include <sched/process.h>
+#include <sched/sched.h>
+#include <sched/signal.h>
+#include <sched/thread.h>
 #include <sys/idt.h>
 #include <sys/isr.h>
+#include <x86.h>
 
 void isr_install(void) {
 	idt_set_gate(0, isr0, 0);
@@ -299,11 +305,88 @@ static const char *isr_exception_messages[] = {"Divide by zero",
 											   "Triple Fault",
 											   "FPU error"};
 
+static int isr_exception_code_to_signum(uint64_t isrNumber) {
+	switch (isrNumber) {
+		case 0:
+			return SIGFPE; // #DE - Divide Error
+		case 1:
+			return SIGTRAP; // #DB - Debug
+		case 3:
+			return SIGTRAP; // #BP - Breakpoint
+		case 6:
+			return SIGILL; // #UD - Invalid Opcode
+		case 7:
+			return SIGFPE; // #NM - Device Not Available
+		case 11:
+			return SIGBUS; // #NP - Segment Not Present
+		case 12:
+			return SIGBUS; // #SS - Stack-Segment Fault
+		case 13:
+			return SIGSEGV; // #GP - General Protection Fault
+		case 14:
+			return SIGSEGV; // #PF - Page Fault
+		default:
+			return SIGILL;
+	}
+}
+
+void isr_handle_user_exception(registers_t *regs) {
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+
+	int signum = isr_exception_code_to_signum(regs->isrNumber);
+
+	uint64_t bit = 1ULL << (signum - 1);
+
+	struct sigaction handler = running_proc->sigactions[signum - 1];
+
+	bool blocked = (running_thread->sigmask & bit) != 0;
+	bool has_handler =
+		(handler.sa_handler != SIG_DFL && handler.sa_handler != SIG_IGN);
+
+	if (blocked || !has_handler) {
+		sti();
+		running_proc->exit_status = signum & 0x7F;
+		process_terminate(running_proc);
+	}
+
+	if ((handler.sa_flags & SA_RESETHAND) != 0) {
+		running_proc->sigactions[signum - 1].sa_handler = SIG_DFL;
+	}
+
+	running_thread->sigmask |= handler.sa_mask.__sig[0];
+	if ((handler.sa_flags & SA_NODEFER) == 0) {
+		running_thread->sigmask |= bit;
+	}
+
+	// This is going to get so fucking disgusting.
+	// 128 bytes to account for the redzone
+	uintptr_t frame_addr =
+		ALIGN_UP((regs->rsp - 128 - sizeof(struct signal_frame)), 16);
+
+	uint64_t new_rsp = frame_addr - sizeof(uintptr_t);
+
+	struct signal_frame *frame = (struct signal_frame *)frame_addr;
+	frame->regs = *regs;
+	frame->old_sigmask = running_thread->sigmask;
+
+	*(uintptr_t *)new_rsp = (uintptr_t)handler.sa_restorer;
+
+	regs->rip = (uint64_t)handler.sa_handler;
+	regs->rsp = new_rsp;
+	regs->rdi = (uint64_t)signum;
+	regs->rflags &= ~RFLAGS_DF; // Direction flag must be cleared upon entry
+}
+
 void isr_handle(registers_t *r) {
 	if (event_handlers[r->isrNumber] != NULL)
 		return event_handlers[r->isrNumber](r);
 
 	if (r->isrNumber < 32) {
+		if ((r->cs & CPL_USER) != 0) {
+			return isr_handle_user_exception(r);
+		}
+
 		kprintf("Register dumps\r\n"
 				"RAX: %016lx RBX: %016lx RCX: %016lx RDX: %016lx\r\n"
 				"RSI: %016lx RDI: %016lx RBP: %016lx RSP: %016lx\r\n"

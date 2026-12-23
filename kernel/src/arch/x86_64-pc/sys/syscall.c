@@ -5,6 +5,7 @@
 #include <sched/futex.h>
 #include <sched/process.h>
 #include <sched/sched.h>
+#include <sched/signal.h>
 #include <sched/thread.h>
 #include <sched/timer.h>
 #include <sys/isr.h>
@@ -51,7 +52,11 @@ struct syscall_entry syscall_table[] = {
 	SYSCALL(syscall_mprotect),
 	SYSCALL(syscall_get_time),
 	SYSCALL(syscall_uname),
-	SYSCALL(syscall_pipe)
+	SYSCALL(syscall_pipe),
+	SYSCALL(syscall_sigprocmask),
+	SYSCALL(syscall_sigaction),
+	SYSCALL(syscall_sigreturn),
+	SYSCALL(syscall_kill),
 };
 // clang-format on
 

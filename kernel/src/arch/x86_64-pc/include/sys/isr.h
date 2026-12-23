@@ -43,6 +43,7 @@ DEFISR;
 typedef void (*event_handlers_t)(registers_t *);
 
 void isr_install(void);
+void isr_handle_user_exception(registers_t *regs);
 extern void isr_handle(registers_t *r);
 void isr_register_handler(int n, void *handler);
 

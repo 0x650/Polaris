@@ -183,6 +183,22 @@ struct process *process_get_child_process_by_pid(struct process *proc,
 	return NULL;
 }
 
+struct process *process_get_process_by_pid(size_t pid) {
+	mutex_acquire(&process_list_lock);
+
+	LLIST_FOR_EACH_SAFE(process_list, current, next) {
+		struct process *proc = CONTAINER_OF(current, struct process, p_links);
+		if (proc->pid == pid) {
+			mutex_release(&process_list_lock);
+			return proc;
+		}
+	}
+
+	mutex_release(&process_list_lock);
+
+	return NULL;
+}
+
 int syscall_fork(registers_t *regs) {
 	struct thread *running_thread = sched_get_running_thread();
 	struct process *running_proc = running_thread->mother_proc;
@@ -247,7 +263,7 @@ int syscall_fork(registers_t *regs) {
 
 void syscall_exit(void *ctx, int status) {
 	(void)ctx;
-	sched_get_running_thread()->mother_proc->exit_status = status;
+	sched_get_running_thread()->mother_proc->exit_status = (status & 0xFF) << 8;
 	process_terminate(sched_get_running_thread()->mother_proc);
 }
 
@@ -288,7 +304,7 @@ int syscall_waitpid(void *ctx, int pid, int *status, int options) {
 		}
 
 		ret = terminated_process->pid;
-		*status = (terminated_process->exit_status & 0xff) << 8;
+		*status = terminated_process->exit_status;
 		process_destroy(terminated_process);
 		return ret;
 	}
@@ -297,7 +313,7 @@ int syscall_waitpid(void *ctx, int pid, int *status, int options) {
 		process_get_child_process_by_pid(running_proc, pid);
 
 	if (child_process == NULL) {
-		return -ECHILD;
+		return -ESRCH;
 	}
 
 	if ((options & WNOHANG) != 0) {

@@ -155,6 +155,20 @@ void virt_page_fault_handler(registers_t *r) {
 		if (ret == 0) {
 			return;
 		}
+
+		// TODO: We should check the ret value and see if it was ENOMEM in that
+		// case we could kill the process for OOM or retry the fault handler
+		// after invoking the OOM handler
+		if ((r->cs & CPL_USER) != 0) {
+			cli();
+			kprintf(
+				"Failed to handle user page fault at %p %s:%s:%s:%s %d!\r\n",
+				faulting_address, (r->errorCode & FAULT_P) ? "P" : "NP",
+				(r->errorCode & FAULT_W) ? "W" : "R",
+				(r->errorCode & FAULT_ID) ? "X" : "NX",
+				(r->errorCode & FAULT_U) ? "U" : "S", ret);
+			return isr_handle_user_exception(r);
+		}
 	}
 
 	panic_(__FILE__, __LINE__, r->rip, r->rbp,
@@ -167,7 +181,7 @@ void virt_page_fault_handler(registers_t *r) {
 
 void virt_init(void) {
 	mm_x86_64_is_level_5_supported =
-		paging_mode_request.response->mode == LIMINE_PAGING_MODE_X86_64_5LVL;
+		(paging_mode_request.response->mode == LIMINE_PAGING_MODE_X86_64_5LVL);
 
 	if (mm_x86_64_is_level_5_supported) {
 		kprintf("mm: The system supports level 5 paging\r\n");

@@ -4,6 +4,7 @@
 #include <klibc/llist.h>
 #include <locks/spinlock.h>
 #include <reg.h>
+#include <sched/signal.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -46,6 +47,10 @@ struct thread {
 
 	void *thread_pointer;
 
+	bool was_interrupted;
+	uint64_t sigmask;
+	uint64_t sigpending;
+
 	llist_node_t q_link;
 	llist_node_t p_link;
 };
@@ -70,6 +75,9 @@ int thread_setup_extended_context(struct thread *thrd);
 void thread_save_extended_context(struct thread *thrd);
 void thread_restore_extended_context(struct thread *thrd);
 void thread_destroy_extended_context(struct thread *thrd);
+
+void thread_restore_from_context(struct thread *thrd,
+								 struct signal_frame *frame);
 
 void thread_exit(void);
 

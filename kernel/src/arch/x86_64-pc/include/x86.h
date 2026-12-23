@@ -140,6 +140,10 @@
 #define RFLAGS_VIP (1ULL << 20)
 #define RFLAGS_ID (1ULL << 21)
 
+#define RFLAGS_USER_MASK                                                     \
+	(RFLAGS_CF | RFLAGS_PF | RFLAGS_AF | RFLAGS_ZF | RFLAGS_SF | RFLAGS_DF | \
+	 RFLAGS_OF | RFLAGS_AC | RFLAGS_ID)
+
 #define XCR0_X87 (1ULL << 0)
 #define XCR0_SSE (1ULL << 1)
 #define XCR0_AVX (1ULL << 2)

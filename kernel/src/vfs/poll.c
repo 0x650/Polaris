@@ -61,6 +61,13 @@ void poll_event_trigger(struct poll_event *event) {
 		llist_node_delete(&to_wake, &thrd->q_link);
 
 		spinlock_acquire(&thrd->lock);
+
+		if (thrd->state == THREAD_TERMINATED) {
+			spinlock_release(&thrd->lock);
+			thread_destroy(thrd);
+			continue;
+		}
+
 		thrd->state = THREAD_READY;
 		spinlock_release(&thrd->lock);
 
@@ -80,22 +87,29 @@ static void poll_timer_callback(struct timer *timer, void *ctx) {
 	*(ptc->timed_out) = true;
 
 	struct poll_table *table = ptc->table;
-	struct thread *thread = NULL;
+	struct thread *thrd = NULL;
 
 	spinlock_acquire(&table->lock);
 	if (table->state == POLL_STATE_ARMING) {
 		table->state = POLL_STATE_TRIGGERED;
 	} else if (table->state == POLL_STATE_SLEEPING) {
 		table->state = POLL_STATE_TRIGGERED;
-		thread = table->thrd;
+		thrd = table->thrd;
 	}
 	spinlock_release(&table->lock);
 
-	if (thread != NULL) {
-		spinlock_acquire(&thread->lock);
-		thread->state = THREAD_READY;
-		spinlock_release(&thread->lock);
-		sched_enqueue_thread(thread);
+	if (thrd != NULL) {
+		spinlock_acquire(&thrd->lock);
+
+		if (thrd->state == THREAD_TERMINATED) {
+			spinlock_release(&thrd->lock);
+			thread_destroy(thrd);
+			return;
+		}
+
+		thrd->state = THREAD_READY;
+		spinlock_release(&thrd->lock);
+		sched_enqueue_thread(thrd);
 	}
 }
 
@@ -182,7 +196,7 @@ ssize_t syscall_ppoll(void *ctx, struct pollfd *fds, size_t nfds,
 	}
 
 	struct resource **polled_resources =
-		kmalloc(sizeof(struct resource *) * nfds, 'RSOP');
+		kmalloc(sizeof(struct resource *) * nfds, 'SROP');
 
 	if (polled_resources == NULL) {
 		return -ENOMEM;
@@ -299,6 +313,6 @@ out_cleanup:
 		}
 	}
 
-	kfree(polled_resources, 'RSOP');
+	kfree(polled_resources, 'SROP');
 	return ret;
 }

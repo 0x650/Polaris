@@ -45,6 +45,9 @@ struct process {
 
 	struct resource_handle *executable_handle;
 
+	struct sigaction sigactions[MAX_SIG_NUM];
+	uint64_t sigpending;
+
 	llist_node_t p_links;
 	llist_node_t c_links;
 };
@@ -63,6 +66,7 @@ struct process *
 process_get_recently_terminated_child_process(struct process *proc);
 struct process *process_get_child_process_by_pid(struct process *proc,
 												 size_t pid);
+struct process *process_get_process_by_pid(size_t pid);
 
 int syscall_fork(registers_t *regs);
 void syscall_exit(void *ctx, int status);

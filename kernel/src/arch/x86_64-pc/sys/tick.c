@@ -1,3 +1,4 @@
+#include <asm/asm.h>
 #include <debug/debug.h>
 #include <sched/process.h>
 #include <sched/sched.h>
@@ -104,4 +105,34 @@ void thread_setup_context(registers_t *regs, bool user, uintptr_t stack_base,
 
 void thread_update_thread_pointer(void) {
 	wrmsr(MSR_FS_BASE, (uint64_t)sched_get_running_thread()->thread_pointer);
+}
+
+void thread_restore_from_context(struct thread *thrd,
+								 struct signal_frame *frame) {
+	bool int_state = 0;
+	if (thrd == sched_get_running_thread()) {
+		int_state = int_toggle(false);
+	} else {
+		spinlock_acquire(&thrd->lock);
+	}
+
+	registers_t *regs = &frame->regs;
+
+	regs->cs = GDT_USER_CODE;
+	regs->ss = GDT_USER_DATA;
+	regs->rflags &= (RFLAGS_USER_MASK);
+
+	thrd->registers = *regs;
+	if (thrd->state == THREAD_RUNNING || thrd->state == THREAD_READY) {
+		thrd->state = THREAD_READY;
+	}
+
+	if (thrd == sched_get_running_thread()) {
+		int_toggle(int_state);
+		if (int_state) {
+			sched_yield();
+		}
+	} else {
+		spinlock_release(&thrd->lock);
+	}
 }
