@@ -9,11 +9,12 @@ void backtrace(uintptr_t ip, uintptr_t bp) {
 	}
 
 	uint64_t f_off = 0;
+	char *module_name = NULL;
 	const char *f =
-		elf_get_kernel_symbol_name_from_address((uint64_t)ip, &f_off);
+		elf_get_kernel_symbol_name_from_address(ip, &f_off, &module_name);
 
 	if (f != NULL) {
-		printf_("Crashed at %p: <%s+%lx>\r\n", ip, f, f_off);
+		printf_("Crashed at %p: %s!%s+%lx\r\n", ip, module_name, f, f_off);
 	} else {
 		printf_("Crashed at %p\r\n", ip);
 	}
@@ -35,9 +36,10 @@ void backtrace(uintptr_t ip, uintptr_t bp) {
 			((uintptr_t)rip) < MEM_PHYS_OFFSET)
 			break;
 
-		f = elf_get_kernel_symbol_name_from_address((uint64_t)rip, &f_off);
+		f = elf_get_kernel_symbol_name_from_address((uintptr_t)rip, &f_off,
+													&module_name);
 		if (f != NULL) {
-			printf_("\t%p: <%s+%lx>\r\n", rip, f, f_off);
+			printf_("\t%p: %s!%s+%lx\r\n", rip, module_name, f, f_off);
 		} else {
 			printf_("\t%p\r\n", rip);
 		}
@@ -47,4 +49,11 @@ void backtrace(uintptr_t ip, uintptr_t bp) {
 
 	printf_("Kernel base: %p Mem phys base: %p\r\n", KERNEL_BASE,
 			MEM_PHYS_OFFSET);
+
+	printf_("Loaded modules:\r\n");
+	LLIST_FOR_EACH_SAFE(loaded_modules, current, next) {
+		struct loaded_module *module =
+			CONTAINER_OF(current, struct loaded_module, l_link);
+		printf_("\t%s loaded at %p\r\n", module->name, module->load_base);
+	}
 }

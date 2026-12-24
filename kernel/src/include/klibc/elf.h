@@ -1,6 +1,7 @@
 #ifndef ELF_H
 #define ELF_H
 
+#include <mm/pa.h>
 #include <mm/virt.h>
 #include <stdint.h>
 #include <vfs/resource.h>
@@ -435,9 +436,37 @@ struct auxval {
 	uint64_t at_phnum;
 };
 
+struct symbol_address {
+	uintptr_t address;
+	char *name;
+};
+
+struct loaded_module {
+	uintptr_t load_base;
+	size_t length;
+	char *name;
+	struct page_array *pages;
+
+	struct symbol_address *symbols;
+	size_t symbol_count;
+
+	int (*entry)(struct loaded_module *module);
+	void (*exit)(struct loaded_module *module);
+
+	llist_node_t l_link;
+};
+
+extern llist_t loaded_modules;
+
 void elf_init_kernel_symbols(void *kernel_binary);
-const char *elf_get_kernel_symbol_name_from_address(uint64_t address,
-													uint64_t *offset_out);
+const char *elf_get_kernel_symbol_name_from_address(uintptr_t address,
+													uint64_t *offset_out,
+													char **module_name);
+void *elf_get_kernel_symbol_address_from_name(const char *name);
+
+int elf_unload_kernel_module(const char *name);
+int elf_load_kernel_module(const char *path);
+
 int elf_load_user_binary(struct address_space *address_space,
 						 struct resource *res, struct auxval *auxv,
 						 uintptr_t load_base, const char **ld_path);

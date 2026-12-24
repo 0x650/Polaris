@@ -213,6 +213,7 @@ void ioapic_redirect_gsi(uint32_t gsi, uint8_t vec, uint16_t flags) {
 	ioapic_write(io_apic, low_index, low);
 }
 
+[[gnu::used, gnu::retain]]
 void ioapic_redirect_irq(uint32_t irq, uint8_t vect) {
 	// Use ISO table to find flags and interrupt overrides
 	for (size_t i = 0; i < isos_count; i++) {

@@ -118,6 +118,7 @@ struct thread *thread_new_user_thread_given_context(struct process *mother_proc,
 	return thrd;
 }
 
+[[gnu::used, gnu::retain]]
 struct thread *thread_new_interrupt(uintptr_t pc, uintptr_t arg) {
 	struct thread *thrd = kmalloc(sizeof(struct thread), 'DRHT');
 	if (thrd == NULL) {

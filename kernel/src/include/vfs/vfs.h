@@ -43,6 +43,20 @@ struct filesystem {
 
 extern struct vfs_node *vfs_root;
 
+static char *vfs_get_name_from_path(const char *path) {
+	char *end = (char *)path;
+	while (*end++)
+		;
+
+	while (end != path) {
+		if (*(--end) == '/') {
+			return end + 1;
+		}
+	}
+
+	return (char *)path;
+}
+
 struct vfs_node *vfs_create_node(const char *name, struct vfs_node *parent);
 void vfs_destroy_node(struct vfs_node *node);
 void vfs_dump_node(struct vfs_node *node);

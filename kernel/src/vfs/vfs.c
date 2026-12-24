@@ -473,20 +473,6 @@ int vfs_open(struct vfs_node *root_node, struct vfs_node *cwd_node,
 	return 0;
 }
 
-static char *vfs_get_name_from_path(const char *path) {
-	char *end = (char *)path;
-	while (*end++)
-		;
-
-	while (end != path) {
-		if (*(--end) == '/') {
-			return end + 1;
-		}
-	}
-
-	return (char *)path;
-}
-
 static int vfs_resolve_parent(struct vfs_node *root_node,
 							  struct vfs_node *cwd_node, const char *path,
 							  struct vfs_node **parent_out, char **name_out) {

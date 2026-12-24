@@ -21,10 +21,6 @@
 #include <vfs/tmpfs.h>
 #include <vfs/vfs.h>
 
-#if defined(__x86_64__)
-#include <dev/ps2.h>
-#endif
-
 struct utsname system_uname = {
 	.sysname = "Polaris",
 	.nodename = "localhost",
@@ -34,6 +30,12 @@ struct utsname system_uname = {
 	.machine = "x86_64",
 #endif
 };
+
+static const char *drivers_to_load[] = {
+	"/usr/lib/modules/ps2.ko",
+};
+
+#define DRIVER_LIST_COUNT (sizeof(drivers_to_load) / sizeof(drivers_to_load[0]))
 
 int syscall_uname(void *ctx, struct utsname *buf) {
 	(void)ctx;
@@ -81,17 +83,19 @@ void kernel_main(struct handover *handover) {
 	console_init();
 	pty_init();
 	fbdev_init();
-#if defined(__x86_64__)
-	ps2_init();
-#endif
-
-	vfs_dump_node(NULL);
 
 	if (handover->ramdisk_address == NULL || handover->ramdisk_size == 0) {
 		PANIC("No ramdisk was provided\r\n");
 	}
 
 	ramdisk_load(handover->ramdisk_address, handover->ramdisk_size);
+
+	for (size_t i = 0; i < DRIVER_LIST_COUNT; i++) {
+		ret = elf_load_kernel_module(drivers_to_load[i]);
+		if (ret < 0) {
+			kprintf("Failed to load %s %d\r\n", drivers_to_load[i], ret);
+		}
+	}
 
 	struct address_space *init_address_space = virt_new_address_space();
 	if (init_address_space == NULL) {
