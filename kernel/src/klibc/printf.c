@@ -1630,6 +1630,7 @@ int printf_(const char *format, ...) {
 	return ret;
 }
 
+[[gnu::used, gnu::retain]]
 int sprintf_(char *s, const char *format, ...) {
 	va_list args;
 	va_start(args, format);
@@ -1638,6 +1639,7 @@ int sprintf_(char *s, const char *format, ...) {
 	return ret;
 }
 
+[[gnu::used, gnu::retain]]
 int snprintf_(char *s, size_t n, const char *format, ...) {
 	va_list args;
 	va_start(args, format);

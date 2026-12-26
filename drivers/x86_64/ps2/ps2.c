@@ -3,6 +3,7 @@
 #include <dev/ps2.h>
 #include <errno.h>
 #include <io/ports.h>
+#include <klibc/elf.h>
 #include <klibc/mem.h>
 #include <klibc/ringbuffer.h>
 #include <sched/event.h>

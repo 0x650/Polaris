@@ -31,9 +31,9 @@ struct utsname system_uname = {
 #endif
 };
 
-static const char *drivers_to_load[] = {
-	"/usr/lib/modules/ps2.ko",
-};
+static const char *drivers_to_load[] = {"/usr/lib/modules/ps2.ko",
+										"/usr/lib/modules/pci.ko",
+										"/usr/lib/modules/nvme.ko"};
 
 #define DRIVER_LIST_COUNT (sizeof(drivers_to_load) / sizeof(drivers_to_load[0]))
 

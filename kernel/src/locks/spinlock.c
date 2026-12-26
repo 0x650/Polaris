@@ -3,6 +3,7 @@
 #include <locks/spinlock.h>
 #include <stdatomic.h>
 
+[[gnu::used, gnu::retain]]
 bool spinlock_try_acquire(struct spinlock *spin) {
 	bool saved = int_toggle(false);
 	if (__atomic_test_and_set(&spin->locked, __ATOMIC_ACQUIRE)) {

@@ -125,3 +125,4 @@ GitHub.sublime-settings
 *.tar
 
 
+drivers/compile_commands.json
