@@ -111,6 +111,10 @@ static void mmap_unmap_pages(struct address_space *addr_space, uintptr_t start,
 			break;
 		}
 
+		if (pa_node->page->usage != PAGE_USAGE_FAKE) {
+			phys_free(pa_node->page->page_frame_number << PAGE_SHIFT);
+		}
+
 		rbtree_remove(&addr_space->mapped_pages->pages, node);
 		addr_space->mapped_pages->page_count--;
 		mutex_release(&addr_space->mapped_pages->lock);

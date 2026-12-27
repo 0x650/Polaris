@@ -190,6 +190,10 @@ int fault_handle(uintptr_t addr, int fault_type) {
 		return -ENOMEM;
 	}
 
+	if (p->usage != PAGE_USAGE_FAKE) {
+		phys_ref(p->page_frame_number << PAGE_SHIFT);
+	}
+
 	virt_map_page(addr_space->directory_base, faulting_addr,
 				  p->page_frame_number << PAGE_SHIFT, pt_flags, false);
 

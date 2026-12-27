@@ -43,6 +43,7 @@ struct page *pc_get_page(struct resource *res, size_t page_idx, bool create) {
 	return p;
 }
 
+[[gnu::used, gnu::retain]]
 void pc_mark_page_dirty(struct resource *res, size_t page_idx) {
 	if (res->ops.write_page == NULL) {
 		return;
@@ -59,14 +60,12 @@ void pc_mark_page_dirty(struct resource *res, size_t page_idx) {
 		return;
 	}
 
-	node->dirty = 1;
-
 	mutex_acquire(&res->lock);
+
+	node->dirty = 1;
 
 	llist_push_back(&res->pc.dirty_pages, &node->d_links);
 	res->pc.dirty_page_count++;
-
-	mutex_release(&res->lock);
 
 	mutex_acquire(&wb_lock);
 	__atomic_add_fetch(&total_dirty_pages, 1, __ATOMIC_SEQ_CST);
@@ -76,6 +75,8 @@ void pc_mark_page_dirty(struct resource *res, size_t page_idx) {
 		resource_ref(res); // Prevent resource from being freed before flush
 		llist_push_back(&dirty_resources, &res->d_links);
 	}
+
+	mutex_release(&res->lock);
 
 	bool should_wake = (total_dirty_pages >= DIRTY_FLUSH_THRESHOLD);
 	mutex_release(&wb_lock);

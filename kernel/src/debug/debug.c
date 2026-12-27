@@ -61,6 +61,8 @@ void panic_(const char *filename, int line, uintptr_t ip, uintptr_t bp,
 		putchar_('\n');
 	}
 
+	printf_("Abort, Retry, Fail?\r\n");
+
 	if (filename != NULL) {
 		printf_("Panic called at %s:%d", filename, line);
 	}
