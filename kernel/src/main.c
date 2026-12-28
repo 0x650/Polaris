@@ -31,9 +31,9 @@ struct utsname system_uname = {
 #endif
 };
 
-static const char *drivers_to_load[] = {"/usr/lib/modules/ps2.ko",
-										"/usr/lib/modules/pci.ko",
-										"/usr/lib/modules/nvme.ko"};
+static const char *drivers_to_load[] = {
+	"/usr/lib/modules/ps2.ko", "/usr/lib/modules/pci.ko",
+	"/usr/lib/modules/nvme.ko", "/usr/lib/modules/lwext4.ko"};
 
 #define DRIVER_LIST_COUNT (sizeof(drivers_to_load) / sizeof(drivers_to_load[0]))
 
@@ -79,6 +79,9 @@ void kernel_main(struct handover *handover) {
 		PANIC("Failed to mount \"/dev\" %d\r\n", ret);
 	}
 
+	struct vfs_node *tmp_node = NULL;
+	vfs_path_to_node(NULL, NULL, "/tmp", O_CREAT, S_IFDIR | 0755, &tmp_node);
+
 	streams_init();
 	console_init();
 	pty_init();
@@ -94,6 +97,22 @@ void kernel_main(struct handover *handover) {
 		ret = elf_load_kernel_module(drivers_to_load[i]);
 		if (ret < 0) {
 			kprintf("Failed to load %s %d\r\n", drivers_to_load[i], ret);
+		}
+	}
+
+	struct vfs_node *mnt_node = NULL;
+
+	ret = vfs_path_to_node(NULL, NULL, "/mnt", O_CREAT, S_IFDIR | 0755,
+						   &mnt_node);
+
+	if (ret < 0) {
+		kprintf("Failed to create /mnt %d\r\n", ret);
+	}
+
+	else {
+		ret = vfs_mount(NULL, "/dev/nvme0n1", "/mnt", "ext2");
+		if (ret < 0) {
+			kprintf("Failed to mount nvme0n1 on /mnt: %d\r\n", ret);
 		}
 	}
 

@@ -83,7 +83,16 @@ void kfree(void *ptr, uint32_t tag) {
 	spinlock_release(&kernel_heap_lock);
 }
 
+[[gnu::used, gnu::retain]]
 void *krealloc(void *ptr, size_t new_size) {
+	if (ptr == NULL) {
+		PANIC("krealloc called on NULL?");
+	}
+
+	if (((uintptr_t)ptr) % 0x10) {
+		PANIC("Tried to realloc %p which is not aligned to 16 bytes!", ptr);
+	}
+
 	struct alloc_header *allocation = ((struct alloc_header *)ptr - 1);
 
 	void *new = kmalloc(new_size, allocation->tag);
@@ -92,7 +101,7 @@ void *krealloc(void *ptr, size_t new_size) {
 		return NULL;
 	}
 
-	memcpy(new, ptr, allocation->length);
+	memcpy(new, ptr, MIN(new_size, allocation->length));
 
 	kfree(ptr, allocation->tag);
 
@@ -102,7 +111,7 @@ void *krealloc(void *ptr, size_t new_size) {
 void *kaalloc(size_t size, size_t alignment, uint32_t tag) {
 	size_t length = size;
 	size += ALIGN_UP(sizeof(struct alloc_header), alignment);
-	size += ALIGN_UP(size, alignment);
+	size = ALIGN_UP(size, alignment);
 
 	if (alignment % 0x10 != 0) {
 		return NULL;

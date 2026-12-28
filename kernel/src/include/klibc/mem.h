@@ -23,6 +23,9 @@ size_t strspn(const char *s, const char *c);
 char *strpbrk(const char *s, const char *b);
 void strrev(char *str);
 
+void qsort(void *base, size_t nmemb, size_t size,
+		   int (*compar)(const void *, const void *));
+
 static inline void *memzero(void *d, size_t n) {
 	return memset(d, 0, n);
 }

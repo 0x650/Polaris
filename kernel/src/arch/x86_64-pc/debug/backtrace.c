@@ -4,10 +4,6 @@
 #include <mm/virt.h>
 
 void backtrace(uintptr_t ip, uintptr_t bp) {
-	if (ip == 0 || bp == 0) {
-		return;
-	}
-
 	uint64_t f_off = 0;
 	char *module_name = NULL;
 	const char *f =

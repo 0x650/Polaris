@@ -1,13 +1,16 @@
 section .text
 
-global memcpy
+global memcpy:function
+global memset:function
+global memmove:function
+global memcmp:function
+
 memcpy:
     mov rcx, rdx
     mov rax, rdi
     rep movsb
     ret
 
-global memset
 memset:
     push rdi
     mov rax, rsi
@@ -25,7 +28,6 @@ memset32:
     pop rax
     ret
 
-global memmove
 memmove:
     mov rcx, rdx
     mov rax, rdi
@@ -46,7 +48,6 @@ memmove:
   .done:
     ret
 
-global memcmp
 memcmp:
     mov rcx, rdx
     repe cmpsb

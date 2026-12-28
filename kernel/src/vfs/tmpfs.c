@@ -26,27 +26,22 @@ static ssize_t tmpfs_read(struct resource *this, struct resource_handle *handle,
 						  void *buffer, size_t length, off_t offset) {
 	(void)handle;
 
-	if (offset < 0) {
-		return -EINVAL;
+	if (offset >= this->stat.st_size) {
+		return 0;
 	}
 
 	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
 	mutex_acquire(&tmp->res.lock);
 
-	if ((size_t)offset >= (size_t)this->stat.st_size) {
-		mutex_release(&tmp->res.lock);
-		return 0;
-	}
-
-	size_t available = (size_t)this->stat.st_size - (size_t)offset;
+	size_t available = this->stat.st_size - offset;
 	size_t to_read = length < available ? length : available;
 	size_t remaining = to_read;
-	size_t cur_off = (size_t)offset;
+	size_t cur_off = offset;
 	uint8_t *dst = buffer;
 
 	while (remaining > 0) {
 		size_t page_idx = cur_off >> PAGE_SHIFT;
-		size_t page_off = cur_off & (PAGE_SIZE - 1);
+		size_t page_off = cur_off % PAGE_SIZE;
 		size_t chunk = PAGE_SIZE - page_off;
 		if (chunk > remaining) {
 			chunk = remaining;
@@ -74,9 +69,6 @@ static ssize_t tmpfs_write(struct resource *this,
 						   struct resource_handle *handle, const void *buffer,
 						   size_t length, off_t offset) {
 	(void)handle;
-	if (offset < 0) {
-		return -EINVAL;
-	}
 
 	struct tmpfs_resource *tmp = (struct tmpfs_resource *)this;
 	mutex_acquire(&tmp->res.lock);
@@ -88,7 +80,7 @@ static ssize_t tmpfs_write(struct resource *this,
 
 	while (remaining > 0) {
 		size_t page_idx = cur_off >> PAGE_SHIFT;
-		size_t page_off = cur_off & (PAGE_SIZE - 1);
+		size_t page_off = cur_off % PAGE_SIZE;
 		size_t chunk = PAGE_SIZE - page_off;
 		if (chunk > remaining) {
 			chunk = remaining;
@@ -109,10 +101,10 @@ static ssize_t tmpfs_write(struct resource *this,
 		written += chunk;
 	}
 
-	if (cur_off > (size_t)this->stat.st_size) {
-		this->stat.st_size = (off_t)cur_off;
+	if (cur_off > this->stat.st_size) {
+		this->stat.st_size = cur_off;
 	}
-	this->stat.st_blocks = (blkcnt_t)tmp->res.pc.pages->page_count;
+	this->stat.st_blocks = tmp->res.pc.pages->page_count;
 
 	mutex_release(&tmp->res.lock);
 	return (ssize_t)written;
@@ -202,7 +194,7 @@ static struct vfs_node *tmpfs_create(struct vfs_filesystem *fs,
 	timer_time_to_timespec(now, &tmp_res->res.stat.st_ctim);
 	timer_time_to_timespec(now, &tmp_res->res.stat.st_mtim);
 
-	node->res = &tmp_res->res;
+	node->res = (struct resource *)tmp_res;
 	node->fs = fs;
 
 	return node;
@@ -251,7 +243,7 @@ static struct vfs_node *tmpfs_symlink(struct vfs_filesystem *fs,
 	timer_time_to_timespec(now, &tmp_res->res.stat.st_ctim);
 	timer_time_to_timespec(now, &tmp_res->res.stat.st_mtim);
 
-	node->res = &tmp_res->res;
+	node->res = (struct resource *)tmp_res;
 	node->fs = fs;
 	return node;
 }

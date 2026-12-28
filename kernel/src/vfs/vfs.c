@@ -1110,6 +1110,10 @@ ssize_t syscall_readlinkat(void *ctx, int dir_fd, const char *path,
 		}
 
 		if (strlen(path) == 0) {
+			if (dir_handle->res == NULL ||
+				dir_handle->res->ops.readlink == NULL) {
+				return -EINVAL;
+			}
 			return dir_handle->res->ops.readlink(dir_handle->res, buffer,
 												 max_size);
 		}
@@ -1125,13 +1129,7 @@ ssize_t syscall_readlinkat(void *ctx, int dir_fd, const char *path,
 		return -ENOENT;
 	}
 
-	struct vfs_node *node = NULL;
-	int ret = vfs_path_to_node(root, base, path, O_NOFOLLOW, 0, &node);
-	if (ret < 0) {
-		return ret;
-	}
-
-	return node->res->ops.readlink(node->res, buffer, max_size);
+	return vfs_readlink(root, base, path, buffer, max_size);
 }
 
 int syscall_unlinkat(void *ctx, int dir_fd, const char *path, int flags) {

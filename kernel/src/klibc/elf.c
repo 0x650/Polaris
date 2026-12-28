@@ -55,18 +55,9 @@ void elf_init_kernel_symbols(void *kernel_binary) {
 	}
 
 	for (size_t i = 0; i < num_symbols; i++) {
-		if ((ELF64_ST_TYPE(sym_entries[i].st_info) == STT_OBJECT) &&
+		if (((ELF64_ST_TYPE(sym_entries[i].st_info) == STT_OBJECT) ||
+			 (ELF64_ST_TYPE(sym_entries[i].st_info) == STT_FUNC)) &&
 			ELF64_ST_BIND(sym_entries[i].st_info) == STB_GLOBAL) {
-			if (((uint64_t)strtab + sym_entries[i].st_name)) {
-				kernel_symbols[kernel_symbols_count].address =
-					sym_entries[i].st_value;
-				kernel_symbols[kernel_symbols_count++].name =
-					(char *)((uint64_t)strtab + sym_entries[i].st_name);
-			}
-		}
-		if ((ELF64_ST_TYPE(sym_entries[i].st_info) == STT_FUNC) &&
-			ELF64_ST_BIND(sym_entries[i].st_info) == STB_GLOBAL) {
-
 			if (((uint64_t)strtab + sym_entries[i].st_name)) {
 				kernel_symbols[kernel_symbols_count].address =
 					sym_entries[i].st_value;

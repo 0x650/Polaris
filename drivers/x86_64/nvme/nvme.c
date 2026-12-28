@@ -20,29 +20,6 @@
 #include <vfs/pc.h>
 
 #define NVME_ISR_VECTOR_START 70
-
-void *memcpy(void *dest, const void *src, size_t n) {
-	uint8_t *pdest = (uint8_t *)dest;
-	const uint8_t *psrc = (const uint8_t *)src;
-
-	for (size_t i = 0; i < n; i++) {
-		pdest[i] = psrc[i];
-	}
-
-	return dest;
-}
-
-void *memset(void *b, int c, size_t len) {
-	size_t i = 0;
-	unsigned char *p = b;
-	while (len > 0) {
-		*p = c;
-		p++;
-		len--;
-	}
-	return b;
-}
-
 #define NVME_MAX_VECTORS 25
 
 static uint8_t nvme_isr_vector = NVME_ISR_VECTOR_START;
@@ -204,6 +181,8 @@ static int createiocompqueue(struct nvmecontroller *controller,
 		return -ENOMEM;
 	}
 
+	memzero(virt_phys_to_virt(compq), PAGE_SIZE);
+
 	pair.sub.datapointer[0] = compq;
 	pair.sub.command[0] =
 		(id & 0xffff) | (PAGE_SIZE / sizeof(struct compentry) - 1) << 16;
@@ -237,6 +216,8 @@ static int createiosubqueue(struct nvmecontroller *controller,
 		return -ENOMEM;
 	}
 
+	memzero(virt_phys_to_virt(subq), PAGE_SIZE);
+
 	pair.sub.datapointer[0] = subq;
 	pair.sub.command[0] =
 		(id & 0xffff) | (PAGE_SIZE / sizeof(struct subentry) - 1) << 16;
@@ -250,7 +231,7 @@ static int createiosubqueue(struct nvmecontroller *controller,
 	}
 
 	desc->address = virt_phys_to_virt(subq);
-	desc->entrycount = PAGE_SIZE / sizeof(struct compentry);
+	desc->entrycount = PAGE_SIZE / sizeof(struct subentry);
 	desc->doorbell =
 		GET_DOORBELL(controller->bar0, id, 0, controller->dbstride);
 	return 0;
@@ -480,8 +461,8 @@ static void initnamespace(struct nvmecontroller *controller, int id) {
 			controller->id, id, namespace_res->namespace.capacity,
 			namespace_res->namespace.blocksize);
 
-	namespace_res->res.stat.st_blocks = namespace_res->namespace.blocksize;
-	namespace_res->res.stat.st_blksize = namespace_res->namespace.capacity;
+	namespace_res->res.stat.st_blksize = namespace_res->namespace.blocksize;
+	namespace_res->res.stat.st_blocks = namespace_res->namespace.capacity;
 	namespace_res->res.stat.st_size =
 		namespace_res->res.stat.st_blocks * namespace_res->res.stat.st_blksize;
 	namespace_res->res.stat.st_mode = 0666 | S_IFBLK;
@@ -502,11 +483,15 @@ void nvme_pci_enum_callback(struct pci_device *dev, void *ctx) {
 		return;
 	}
 
+	memzero(virt_phys_to_virt(subq), PAGE_SIZE);
+
 	uint64_t compq = phys_alloc(PAGE_USAGE_DMA);
 	if (compq == 0) {
 		kprintf("nvme: Failed to allocate completion queue\r\n");
 		return;
 	}
+
+	memzero(virt_phys_to_virt(compq), PAGE_SIZE);
 
 	struct nvme_controller_resource *controller_res =
 		resource_create(sizeof(struct nvme_controller_resource), 'CMVN');
@@ -763,6 +748,9 @@ void nvme_pci_enum_callback(struct pci_device *dev, void *ctx) {
 				controller_res->controller.id, ret);
 		return;
 	}
+
+	memzero(controller_res->controller.ioqueues,
+			sizeof(struct queuepair) * iocount);
 
 	for (int i = 0; i < iocount; ++i) {
 		newioqueuepair(&controller_res->controller,

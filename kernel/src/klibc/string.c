@@ -75,6 +75,7 @@ size_t strlen(const char *s) {
 	return s - a;
 }
 
+[[gnu::used, gnu::retain]]
 char *strncpy(char *restrict d, const char *restrict s, size_t n) {
 #undef ALIGN
 #define ALIGN (sizeof(size_t) - 1)
@@ -281,5 +282,45 @@ void strrev(char *str) {
 		a = str[i];
 		str[i] = str[j];
 		str[j] = a;
+	}
+}
+
+static void swap_elements_byte_wise(void *a, void *b, size_t size) {
+	uint8_t *p = a;
+	uint8_t *q = b;
+
+	for (size_t i = 0; i < size; i++) {
+		uint8_t tmp = p[i];
+		p[i] = q[i];
+		q[i] = tmp;
+	}
+}
+
+// Bubble sort sucks
+// TODO: Implement merge sort or something better
+
+[[gnu::used, gnu::retain]]
+void qsort(void *base, size_t nmemb, size_t size,
+		   int (*compar)(const void *, const void *)) {
+	if (nmemb < 2 || size == 0)
+		return;
+
+	uint8_t *arr = base;
+
+	for (size_t i = 0; i < nmemb - 1; i++) {
+		bool swapped = false;
+
+		for (size_t j = 0; j < nmemb - i - 1; j++) {
+			void *a = arr + (j * size);
+			void *b = arr + ((j + 1) * size);
+
+			if (compar(a, b) > 0) {
+				swap_elements_byte_wise(a, b, size);
+				swapped = true;
+			}
+		}
+
+		if (!swapped)
+			break;
 	}
 }
