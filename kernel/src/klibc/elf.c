@@ -382,16 +382,14 @@ int elf_load_kernel_module(const char *path) {
 									  entry->r_offset);
 
 					// Check that the symbol is defined in this file
-					if (symbol->st_shndx > 0) {
-						// Calculate the location of the symbol
+					if (symbol->st_shndx == SHN_ABS) {
+						*location = symbol->st_value + entry->r_addend;
+					} else if (symbol->st_shndx > SHN_UNDEF &&
+							   symbol->st_shndx < header.e_shnum) {
 						Elf64_Shdr *symbol_section = (shdrs + symbol->st_shndx);
-						uint64_t symbol_value = symbol_section->sh_addr +
-												symbol->st_value +
-												entry->r_addend;
-
-						// Store the location
-						*location = symbol_value;
-					} else {
+						*location = symbol_section->sh_addr + symbol->st_value +
+									entry->r_addend;
+					} else if (symbol->st_shndx == SHN_UNDEF) {
 						*location =
 							(uintptr_t)elf_get_kernel_symbol_address_from_name(
 								symbol_name);
@@ -401,6 +399,9 @@ int elf_load_kernel_module(const char *path) {
 									symbol_name);
 							goto fail;
 						}
+					} else {
+						ret = -EINVAL;
+						goto fail;
 					}
 				} else {
 					ret = -EINVAL;
@@ -432,24 +433,33 @@ int elf_load_kernel_module(const char *path) {
 				goto fail;
 			}
 
+			size_t valid_symbols = 0;
+
 			for (size_t i = 0; i < symbol_count; i++) {
-				// Get the symbol from the table
 				Elf64_Sym *symbol = (symbol_table + i);
 				char *symbol_name = (string_table + symbol->st_name);
-				Elf64_Shdr *symbol_section = (shdrs + symbol->st_shndx);
 
-				module->symbols[i].name = symbol_name;
-				module->symbols[i].address =
+				if (symbol->st_shndx == SHN_UNDEF ||
+					symbol->st_shndx >= SHN_LORESERVE ||
+					symbol->st_shndx >= header.e_shnum) {
+					continue;
+				}
+
+				Elf64_Shdr *symbol_section = (shdrs + symbol->st_shndx);
+				uintptr_t sym_addr =
 					(uintptr_t)(symbol_section->sh_addr + symbol->st_value);
 
-				// Check if it is the driver_entry symbol
+				module->symbols[valid_symbols].name = symbol_name;
+				module->symbols[valid_symbols++].address = sym_addr;
+
 				if (strcmp("driver_entry", symbol_name) == 0 &&
-					((symbol->st_info >> 4) & 0xf) == 1 &&
-					(symbol_section->sh_flags & 4)) {
-					module->entry =
-						(void *)(symbol_section->sh_addr + symbol->st_value);
+					ELF64_ST_BIND(symbol->st_info) == STB_GLOBAL &&
+					(symbol_section->sh_flags & SHF_EXECINSTR)) {
+					module->entry = (void *)sym_addr;
 				}
 			}
+
+			module->symbol_count = valid_symbols;
 		}
 	}
 

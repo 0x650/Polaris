@@ -412,6 +412,94 @@ int vfs_mount(struct vfs_node *parent, const char *source, const char *target,
 	return ret;
 }
 
+int vfs_switch_root(struct vfs_node *mount_point) {
+	struct vfs_node *old_root = vfs_root;
+	if (old_root == NULL || mount_point == NULL || mount_point == old_root) {
+		return -EINVAL;
+	}
+
+	mutex_acquire(&mount_point->lock);
+	struct vfs_node *new_root = vfs_resolve_mount(mount_point);
+	if (new_root == NULL || new_root == old_root) {
+		mutex_release(&mount_point->lock);
+		return -EINVAL;
+	}
+	mount_point->mount = NULL;
+
+	mutex_acquire(&old_root->lock);
+	mutex_acquire(&new_root->lock);
+
+	LLIST_FOR_EACH_SAFE(old_root->child_nodes, current, next) {
+		struct vfs_node *child = CONTAINER_OF(current, struct vfs_node, links);
+		if (child == mount_point || child->mount == NULL) {
+			continue;
+		}
+
+		struct vfs_node *existing = NULL;
+		LLIST_FOR_EACH_SAFE(new_root->child_nodes, cur, nxt) {
+			struct vfs_node *cand = CONTAINER_OF(cur, struct vfs_node, links);
+			if (strcmp(cand->name, child->name) == 0) {
+				existing = cand;
+				break;
+			}
+		}
+
+		if (existing != NULL && existing->res != NULL &&
+			!S_ISDIR(existing->res->stat.st_mode)) {
+			kprintf("vfs: New root /%s is not a directory, skipping mount\r\n",
+					child->name);
+			continue;
+		}
+
+		struct vfs_node *mounted = child->mount;
+		child->mount = NULL;
+
+		if (existing != NULL) {
+			struct vfs_node *top = existing;
+			while (top->mount != NULL) {
+				top = top->mount;
+			}
+			top->mount = mounted;
+			for (struct vfs_node *m = mounted; m != NULL; m = m->mount) {
+				m->parent = existing->parent;
+			}
+		} else {
+			old_root->child_nodes_count--;
+			llist_node_delete(&old_root->child_nodes, &child->links);
+
+			child->parent = new_root;
+			child->mount = mounted;
+			for (struct vfs_node *m = mounted; m != NULL; m = m->mount) {
+				m->parent = new_root;
+			}
+			new_root->child_nodes_count++;
+			llist_push_back(&new_root->child_nodes, &child->links);
+		}
+	}
+
+	new_root->parent = NULL;
+	if (new_root->name != NULL) {
+		kfree(new_root->name, 'NVSF');
+	}
+	new_root->name = "/";
+
+	mutex_release(&new_root->lock);
+	mutex_release(&old_root->lock);
+
+	__atomic_store_n(&vfs_root, new_root, __ATOMIC_SEQ_CST);
+
+	struct thread *running_thread = sched_get_running_thread();
+	struct process *running_proc = running_thread->mother_proc;
+	if (running_proc->root_node == old_root) {
+		running_proc->root_node = new_root;
+	}
+	if (running_proc->cwd_node == old_root) {
+		running_proc->cwd_node = new_root;
+	}
+
+	return 0;
+}
+
 int vfs_open(struct vfs_node *root_node, struct vfs_node *cwd_node,
 			 const char *path, int flags, mode_t mode,
 			 struct resource_handle **out) {
@@ -1264,9 +1352,7 @@ int syscall_getcwd(void *ctx, char *buf, size_t size) {
 		return -EFAULT;
 	}
 
-	vfs_node_to_absolute_path(running_proc->cwd_node, buf, size);
-
-	return 0;
+	return vfs_node_to_absolute_path(running_proc->cwd_node, buf, size);
 }
 
 ssize_t syscall_readdir(void *ctx, int fd, void *buffer, size_t length) {

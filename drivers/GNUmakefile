@@ -3,6 +3,7 @@ TARGET_MACHINE := $(shell $(CC) -dumpmachine)
 CHELLOFILES := $(wildcard hello/*.c)
 CLWEXT4FILES := $(wildcard lwext4/*.c lwext4/src/*.c)
 OLWEXT4FILES := $(CLWEXT4FILES:.c=.o)
+CPARTFILES := $(wildcard part/*.c)
 
 ifneq ($(findstring x86_64,$(TARGET_MACHINE)),)
 	AS := nasm
@@ -17,7 +18,7 @@ else
 endif
 
 .PHONY: all
-all: hello.ko lwext4.ko
+all: hello.ko lwext4.ko part.ko
 ifneq ($(findstring x86_64,$(TARGET_MACHINE)),)
 all: ps2.ko pci.ko nvme.ko
 endif
@@ -30,6 +31,9 @@ lwext4/%.o: lwext4/%.c
 
 lwext4.ko: $(OLWEXT4FILES)
 	$(CC) -r -nostdlib $(OLWEXT4FILES) -o $@
+
+part.ko: $(CPARTFILES)
+	$(CC) -c $(CFLAGS) $< -o $@
 
 ps2.ko: $(CPS2FILES)
 	$(CC) -c $(CFLAGS) $< -o $@

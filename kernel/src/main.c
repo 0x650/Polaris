@@ -32,8 +32,8 @@ struct utsname system_uname = {
 };
 
 static const char *drivers_to_load[] = {
-	"/usr/lib/modules/ps2.ko", "/usr/lib/modules/pci.ko",
-	"/usr/lib/modules/nvme.ko", "/usr/lib/modules/lwext4.ko"};
+	"/stand/modules/ps2.ko", "/stand/modules/pci.ko", "/stand/modules/part.ko",
+	"/stand/modules/nvme.ko", "/stand/modules/lwext4.ko"};
 
 #define DRIVER_LIST_COUNT (sizeof(drivers_to_load) / sizeof(drivers_to_load[0]))
 
@@ -107,12 +107,20 @@ void kernel_main(struct handover *handover) {
 
 	if (ret < 0) {
 		kprintf("Failed to create /mnt %d\r\n", ret);
+	} else {
+		ret = vfs_mount(NULL, "/dev/nvme0n1p3", "/mnt", "ext2");
+
+		if (ret < 0) {
+			kprintf("Failed to mount nvme0n1p3 on /mnt: %d\r\n", ret);
+			vfs_destroy_node(mnt_node);
+			mnt_node = NULL;
+		}
 	}
 
-	else {
-		ret = vfs_mount(NULL, "/dev/nvme0n1", "/mnt", "ext2");
+	if (mnt_node != NULL) {
+		ret = vfs_switch_root(mnt_node);
 		if (ret < 0) {
-			kprintf("Failed to mount nvme0n1 on /mnt: %d\r\n", ret);
+			kprintf("Failed to switch root mount: %d\r\n", ret);
 		}
 	}
 

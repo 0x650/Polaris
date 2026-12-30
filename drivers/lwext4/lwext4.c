@@ -1,6 +1,5 @@
 #include "include/ext4.h"
 #include "include/ext4_errno.h"
-#include "mm/mminit.h"
 #include <debug/debug.h>
 #include <errno.h>
 #include <klibc/elf.h>
@@ -478,6 +477,7 @@ static void lwext4_populate_dir(struct lwext4_filesystem *lwext4fs,
 								struct vfs_node *dir_node,
 								const char *dir_path) {
 	ext4_dir d = {0};
+
 	if (ext4_dir_open(&d, dir_path) != EOK) {
 		return;
 	}

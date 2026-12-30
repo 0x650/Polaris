@@ -1,4 +1,5 @@
 #include "nvme.h"
+#include "../../part/part.h"
 #include <asm/asm.h>
 #include <debug/debug.h>
 #include <errno.h>
@@ -470,6 +471,8 @@ static void initnamespace(struct nvmecontroller *controller, int id) {
 	char dev_name[32] = {0};
 	snprintf_(dev_name, sizeof(dev_name), "nvme%dn%d", controller->id, id);
 	devtmpfs_add_device((struct resource *)namespace_res, dev_name, NULL);
+
+	partition_enumerate((struct resource *)namespace_res, dev_name);
 
 	kfree(namespaceid, 'IVMN');
 }

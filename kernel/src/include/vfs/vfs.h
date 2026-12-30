@@ -65,6 +65,8 @@ int vfs_path_to_node(struct vfs_node *root_node, struct vfs_node *cwd_node,
 					 struct vfs_node **node);
 int vfs_mount(struct vfs_node *parent, const char *source, const char *target,
 			  const char *filesystem_name);
+int vfs_switch_root(struct vfs_node *new_root);
+
 bool vfs_register_filesystem(const char *name, void *fs_mount);
 
 int vfs_symlink(struct vfs_node *root_node, struct vfs_node *cwd_node,
