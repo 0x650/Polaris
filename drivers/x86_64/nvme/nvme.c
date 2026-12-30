@@ -535,8 +535,8 @@ void nvme_pci_enum_callback(struct pci_device *dev, void *ctx) {
 
 	PCI_WRITE_W(controller_res->pci_dev, 0x04, pci_cmd_ret);
 
-	controller_res->controller.bar0 =
-		virt_phys_to_virt(controller_res->pci_bar0.base);
+	controller_res->controller.bar0 = virt_map_mmio(
+		controller_res->pci_bar0.base, controller_res->pci_bar0.size);
 
 	if ((CAP_COMMANDSET(controller_res->controller.bar0->cap) &
 		 CAP_COMMANDSET_NVM) == 0) {

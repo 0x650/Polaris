@@ -3,6 +3,7 @@
 #include <debug/debug.h>
 #include <io/ports.h>
 #include <klibc/elf.h>
+#include <klibc/mem.h>
 #include <klibc/misc.h>
 #include <mm/alloc.h>
 #include <mm/virt.h>
@@ -103,10 +104,11 @@ static uint32_t mcfg_pci_read(uint16_t seg, uint8_t bus, uint8_t slot,
 		if (entry->seg == seg) {
 			if (bus >= entry->start_bus_number &&
 				bus <= entry->end_bus_number) {
-				void *addr = virt_phys_to_virt(
+				void *addr = virt_map_mmio(
 					(((entry->base + (((bus - entry->start_bus_number) << 20) |
 									  (slot << 15) | (function << 12))) |
-					  offset)));
+					  offset)),
+					access_size);
 				switch (access_size) {
 					case 1: {
 						return mminb(addr);
@@ -142,10 +144,11 @@ static void mcfg_pci_write(uint16_t seg, uint8_t bus, uint8_t slot,
 		if (entry->seg == seg) {
 			if (bus >= entry->start_bus_number &&
 				bus <= entry->end_bus_number) {
-				void *addr = virt_phys_to_virt(
+				void *addr = virt_map_mmio(
 					(((entry->base + (((bus - entry->start_bus_number) << 20) |
 									  (slot << 15) | (function << 12))) +
-					  offset)));
+					  offset)),
+					access_size);
 				switch (access_size) {
 					case 1: {
 						mmoutb(addr, value);
@@ -215,6 +218,8 @@ struct pci_device *pci_get_device_info(uint8_t bus, uint8_t device) {
 	if (device_struct == NULL) {
 		return NULL;
 	}
+
+	memzero(device_struct, sizeof(struct pci_device));
 
 	device_struct->bus = bus;
 	device_struct->device = device;
@@ -373,7 +378,7 @@ bool pci_setup_irq(struct pci_device *dev, size_t index, uint8_t vector,
 
 		uint16_t n_irqs = (control & ((1 << 11) - 1)) + 1;
 		uint32_t info = PCI_READ_D(dev, dev->msix_offset + 4);
-		if (index > n_irqs) {
+		if (index >= n_irqs) {
 			return false;
 		}
 
@@ -388,7 +393,8 @@ bool pci_setup_irq(struct pci_device *dev, size_t index, uint8_t vector,
 		}
 
 		struct msix_table_entry *table =
-			virt_phys_to_virt(bar.base + (info & ~0b111));
+			virt_map_mmio(bar.base + (info & ~0b111),
+						  sizeof(struct msix_table_entry) * n_irqs);
 		table += index;
 		table->msg_addr = addr.raw;
 		table->msg_data = data.raw;
@@ -443,7 +449,7 @@ bool pci_mask(struct pci_device *dev, size_t index, bool mask) {
 		uintptr_t target = bar.base + (info & ~0b111);
 		target += index * 16;
 
-		((volatile uint32_t *)target)[3] = (int)mask;
+		((volatile uint32_t *)virt_map_mmio(target, PAGE_SIZE))[3] = (int)mask;
 
 		return true;
 	}

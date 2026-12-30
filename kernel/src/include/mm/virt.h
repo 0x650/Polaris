@@ -17,6 +17,7 @@ struct address_space {
 extern struct address_space kernel_address_space;
 
 void *virt_phys_to_virt(uint64_t phys);
+void *virt_map_mmio(uint64_t phys, size_t size);
 
 uint64_t virt_new_directory_base(void);
 void virt_setup_directory(uint64_t directory_base);

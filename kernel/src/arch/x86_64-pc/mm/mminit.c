@@ -64,6 +64,23 @@ void *virt_phys_to_virt(uint64_t phys) {
 	return (void *)(phys + mm_hhdm_offset);
 }
 
+[[gnu::used, gnu::retain]]
+void *virt_map_mmio(uint64_t phys, size_t size) {
+	mutex_acquire(&kernel_address_space.lock);
+
+	uint64_t base = ALIGN_DOWN(phys, PAGE_SIZE);
+	uint64_t end = ALIGN_UP(phys + size, PAGE_SIZE);
+	
+	for (uintptr_t i = base; i < end; i += PAGE_SIZE) {
+		virt_map_page(
+			kernel_address_space.directory_base, mm_hhdm_offset + i, i,
+			PT_FLAG_NX | PT_FLAG_NC | PT_FLAG_WRITE | PT_FLAG_PRESENT, false);
+	}
+	mutex_release(&kernel_address_space.lock);
+
+	return virt_phys_to_virt(phys);
+}
+
 void phys_init(void) {
 	mm_hhdm_offset = hhdm_request.response->offset;
 
