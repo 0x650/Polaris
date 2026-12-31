@@ -44,13 +44,13 @@ struct resource_ops {
 				 uintptr_t);
 	int (*truncate)(struct resource *, off_t);
 
-	ssize_t (*readlink)(struct resource *res, char *buf, size_t size);
+	ssize_t (*readlink)(struct resource *, char *, size_t);
 
-	short (*poll)(struct resource *res, struct poll_table *table, short events);
+	short (*poll)(struct resource *, struct poll_table *, short);
 
-	struct page *(*get_page)(struct resource *res, int flags, size_t page_idx);
-	int (*read_page)(struct resource *res, struct page *page, size_t page_idx);
-	int (*write_page)(struct resource *res, struct page *page, size_t page_idx);
+	struct page *(*get_page)(struct resource *, int, size_t);
+	int (*read_page)(struct resource *, struct page *, size_t);
+	int (*write_page)(struct resource *, struct page *, size_t);
 };
 
 struct resource_page_cache {

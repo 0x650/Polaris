@@ -81,6 +81,7 @@ void kernel_main(struct handover *handover) {
 
 	struct vfs_node *tmp_node = NULL;
 	vfs_path_to_node(NULL, NULL, "/tmp", O_CREAT, S_IFDIR | 0755, &tmp_node);
+	vfs_mount(NULL, NULL, "/tmp", "tmpfs");
 
 	streams_init();
 	console_init();

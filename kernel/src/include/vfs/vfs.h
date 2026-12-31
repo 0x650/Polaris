@@ -22,6 +22,8 @@ struct vfs_node {
 	struct resource *res;
 	struct vfs_filesystem *fs;
 
+	bool populated;
+
 	size_t child_nodes_count;
 	llist_t child_nodes;
 	llist_node_t links;
@@ -57,6 +59,7 @@ static char *vfs_get_name_from_path(const char *path) {
 	return (char *)path;
 }
 
+struct vfs_node *vfs_create_node_(const char *name, struct vfs_node *parent);
 struct vfs_node *vfs_create_node(const char *name, struct vfs_node *parent);
 void vfs_destroy_node(struct vfs_node *node);
 void vfs_dump_node(struct vfs_node *node);

@@ -16,8 +16,7 @@ static struct vfs_node *vfs_resolve_mount(struct vfs_node *node) {
 	return node;
 }
 
-static struct vfs_node *vfs_create_node_(const char *name,
-										 struct vfs_node *parent) {
+struct vfs_node *vfs_create_node_(const char *name, struct vfs_node *parent) {
 	struct vfs_node *node = kmalloc(sizeof(struct vfs_node), ' SFV');
 	if (node == NULL) {
 		return NULL;
@@ -173,6 +172,17 @@ static int vfs_path_to_node_(struct vfs_node *root_node,
 		struct vfs_node *found_node = NULL;
 
 		mutex_acquire(&working_node->lock);
+
+		// File system drivers will have to keep in mind the node populate
+		// is called on is already locked
+		if (!working_node->populated) {
+			if (working_node->fs != NULL &&
+				working_node->fs->populate != NULL) {
+				working_node->fs->populate(working_node->fs, working_node);
+			}
+			working_node->populated = true;
+		}
+
 		LLIST_FOR_EACH_SAFE(working_node->child_nodes, current, next) {
 			struct vfs_node *child =
 				CONTAINER_OF(current, struct vfs_node, links);
@@ -425,6 +435,11 @@ int vfs_switch_root(struct vfs_node *mount_point) {
 		return -EINVAL;
 	}
 	mount_point->mount = NULL;
+	mutex_release(&mount_point->lock);
+
+	if (old_root == new_root) {
+		return -EINVAL;
+	}
 
 	mutex_acquire(&old_root->lock);
 	mutex_acquire(&new_root->lock);
@@ -446,8 +461,9 @@ int vfs_switch_root(struct vfs_node *mount_point) {
 
 		if (existing != NULL && existing->res != NULL &&
 			!S_ISDIR(existing->res->stat.st_mode)) {
-			kprintf("vfs: New root /%s is not a directory, skipping mount\r\n",
-					child->name);
+			kprintf(
+				"vfs: New root \"/%s\" is not a directory, skipping mount\r\n",
+				child->name);
 			continue;
 		}
 
@@ -696,40 +712,12 @@ ssize_t vfs_readlink(struct vfs_node *root_node, struct vfs_node *cwd_node,
 
 int vfs_unlink(struct vfs_node *root_node, struct vfs_node *cwd_node,
 			   const char *path, int flags) {
-	struct vfs_node *node = NULL;
-	int ret = vfs_path_to_node(root_node, cwd_node, path, O_NOFOLLOW, 0, &node);
+	struct vfs_node *found = NULL;
+	int ret =
+		vfs_path_to_node(root_node, cwd_node, path, O_NOFOLLOW, 0, &found);
 
 	if (ret < 0) {
 		return ret;
-	}
-
-	char *name = vfs_get_name_from_path(path);
-
-	struct vfs_node *parent_node = node->parent;
-	if (parent_node == NULL) {
-		return -ENOENT;
-	}
-
-	if (!S_ISDIR(parent_node->res->stat.st_mode)) {
-		return -ENOTDIR;
-	}
-
-	struct vfs_node *found = NULL;
-
-	mutex_acquire(&parent_node->lock);
-
-	LLIST_FOR_EACH_SAFE(parent_node->child_nodes, current, next) {
-		struct vfs_node *child = CONTAINER_OF(current, struct vfs_node, links);
-		if (strcmp(child->name, name) == 0) {
-			found = child;
-			break;
-		}
-	}
-
-	mutex_release(&parent_node->lock);
-
-	if (found == NULL) {
-		return -ENOENT;
 	}
 
 	if (found->mount != NULL || found == vfs_root || found == root_node) {
@@ -742,6 +730,17 @@ int vfs_unlink(struct vfs_node *root_node, struct vfs_node *cwd_node,
 	}
 	if ((flags & AT_REMOVEDIR) != 0 && !is_dir) {
 		return -ENOTDIR;
+	}
+
+	if (is_dir) {
+		mutex_acquire(&found->lock);
+		if (!found->populated) {
+			if (found->fs != NULL && found->fs->populate != NULL) {
+				found->fs->populate(found->fs, found);
+			}
+			found->populated = true;
+		}
+		mutex_release(&found->lock);
 	}
 
 	mutex_acquire(&found->lock);
@@ -913,8 +912,14 @@ ssize_t vfs_readdir(struct resource_handle *handle, void *buffer,
 	struct vfs_node *dir = vfs_resolve_mount(handle->node);
 	uint8_t *out = buffer;
 	size_t bytes_written = 0;
-
 	mutex_acquire(&dir->lock);
+
+	if (!dir->populated) {
+		if (dir->fs != NULL && dir->fs->populate != NULL) {
+			dir->fs->populate(dir->fs, dir);
+		}
+		dir->populated = true;
+	}
 
 	if (handle->position == 0) {
 		ino_t ino = dir->res != NULL ? dir->res->stat.st_ino : 0;

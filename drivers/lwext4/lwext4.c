@@ -1,5 +1,3 @@
-#include "include/ext4.h"
-#include "include/ext4_errno.h"
 #include <debug/debug.h>
 #include <errno.h>
 #include <klibc/elf.h>
@@ -11,6 +9,11 @@
 #include <vfs/pc.h>
 #include <vfs/resource.h>
 #include <vfs/vfs.h>
+
+#include "include/ext4.h"
+#include "include/ext4_errno.h"
+#include "include/ext4_fs.h"
+#include "include/ext4_inode.h"
 
 struct lwext4_filesystem {
 	struct vfs_filesystem fs;
@@ -26,6 +29,8 @@ struct lwext4_filesystem {
 struct lwext4_resource {
 	struct resource res;
 	struct lwext4_filesystem *fs;
+	ext4_file f_ptr;
+	bool f_ptr_opened;
 	char *path;
 };
 
@@ -89,8 +94,8 @@ static int ext4_bdev_unlock(struct ext4_blockdev *bdev) {
 static char *join_path_and_name(const char *parent_path, const char *name) {
 	size_t parent_path_len = strlen(parent_path);
 	size_t name_len = strlen(name);
-	size_t new_len =
-		parent_path_len + name_len + (parent_path[parent_path_len - 1] != '/');
+	size_t new_len = parent_path_len + name_len +
+					 (parent_path[parent_path_len - 1] != '/') + 1;
 
 	char *path = kmalloc(new_len, 'HTPE');
 	if (path == NULL) {
@@ -217,43 +222,42 @@ static struct page *lwext4_get_page(struct resource *this, int flags,
 
 static int lwext4_read_page(struct resource *this, struct page *page,
 							size_t page_idx) {
-
 	uint8_t *dst = virt_phys_to_virt(page->page_frame_number << PAGE_SHIFT);
 	struct lwext4_resource *ext = (struct lwext4_resource *)this;
 
 	mutex_acquire(&this->lock);
 
-	ext4_file f = {0};
-	int r = ext4_fopen(&f, ext->path, "rb");
-	if (r != EOK) {
-		mutex_release(&this->lock);
-		return -r;
+	int r = 0;
+
+	if (!ext->f_ptr_opened) {
+		r = ext4_fopen(&ext->f_ptr, ext->path, "r+");
+		if (r != EOK) {
+			mutex_release(&this->lock);
+			return -r;
+		}
+		ext->f_ptr_opened = true;
 	}
 
-	if ((page_idx << PAGE_SHIFT) >= ext4_fsize(&f)) {
+	if ((page_idx << PAGE_SHIFT) >= ext4_fsize(&ext->f_ptr)) {
 		memzero(dst, PAGE_SIZE);
-		ext4_fclose(&f);
 		mutex_release(&this->lock);
 		return 0;
 	}
 
-	r = ext4_fseek(&f, page_idx << PAGE_SHIFT, SEEK_SET);
+	r = ext4_fseek(&ext->f_ptr, page_idx << PAGE_SHIFT, SEEK_SET);
 	if (r != EOK) {
-		ext4_fclose(&f);
 		mutex_release(&this->lock);
 		return -r;
 	}
 
 	size_t bytes_read = 0;
-	r = ext4_fread(&f, dst, PAGE_SIZE, &bytes_read);
-	ext4_fclose(&f);
+	r = ext4_fread(&ext->f_ptr, dst, PAGE_SIZE, &bytes_read);
 
 	if (bytes_read < PAGE_SIZE) {
 		memzero(&dst[bytes_read], PAGE_SIZE - bytes_read);
 	}
 
 	mutex_release(&this->lock);
-
 	return r != EOK ? -r : 0;
 }
 
@@ -267,21 +271,24 @@ static int lwext4_write_page(struct resource *this, struct page *page,
 
 	mutex_acquire(&this->lock);
 
-	ext4_file f = {0};
-	int r = ext4_fopen(&f, ext->path, "r+");
-	if (r != EOK) {
-		mutex_release(&this->lock);
-		return -r;
+	int r = 0;
+
+	if (!ext->f_ptr_opened) {
+		r = ext4_fopen(&ext->f_ptr, ext->path, "r+");
+		if (r != EOK) {
+			mutex_release(&this->lock);
+			return -r;
+		}
+		ext->f_ptr_opened = true;
 	}
 
-	size_t current_size = ext4_fsize(&f);
+	size_t current_size = ext4_fsize(&ext->f_ptr);
 	size_t bytes_written = 0;
 
 	// Yuck
 	if ((page_idx << PAGE_SHIFT) > current_size) {
-		r = ext4_fseek(&f, current_size, SEEK_SET);
+		r = ext4_fseek(&ext->f_ptr, current_size, SEEK_SET);
 		if (r != EOK) {
-			ext4_fclose(&f);
 			mutex_release(&this->lock);
 			return -r;
 		}
@@ -292,7 +299,7 @@ static int lwext4_write_page(struct resource *this, struct page *page,
 		while (length_to_write > 0) {
 			size_t chunk = (length_to_write > sizeof(zeros)) ? sizeof(zeros)
 															 : length_to_write;
-			r = ext4_fwrite(&f, zeros, chunk, &bytes_written);
+			r = ext4_fwrite(&ext->f_ptr, zeros, chunk, &bytes_written);
 			if (r != EOK) {
 				break;
 			}
@@ -300,11 +307,10 @@ static int lwext4_write_page(struct resource *this, struct page *page,
 			length_to_write -= bytes_written;
 		}
 	} else {
-		r = ext4_fseek(&f, page_idx << PAGE_SHIFT, SEEK_SET);
+		r = ext4_fseek(&ext->f_ptr, page_idx << PAGE_SHIFT, SEEK_SET);
 	}
 
 	if (r != EOK) {
-		ext4_fclose(&f);
 		mutex_release(&this->lock);
 		return -r;
 	}
@@ -312,9 +318,9 @@ static int lwext4_write_page(struct resource *this, struct page *page,
 	uint8_t *src = virt_phys_to_virt(page->page_frame_number << PAGE_SHIFT);
 
 	r = ext4_fwrite(
-		&f, src, MIN(PAGE_SIZE, this->stat.st_size - (page_idx << PAGE_SHIFT)),
+		&ext->f_ptr, src,
+		MIN(PAGE_SIZE, this->stat.st_size - (page_idx << PAGE_SHIFT)),
 		&bytes_written);
-	ext4_fclose(&f);
 
 	mutex_release(&this->lock);
 
@@ -327,6 +333,12 @@ static void lwext4_destroy(struct resource *this) {
 
 	if (this->pc.pages != NULL) {
 		pa_destroy(this->pc.pages, true);
+	}
+
+	if (ext->f_ptr_opened) {
+		if (S_ISREG(this->stat.st_mode)) {
+			ext4_fclose(&ext->f_ptr);
+		}
 	}
 
 	if (S_ISDIR(this->stat.st_mode)) {
@@ -356,7 +368,6 @@ static struct vfs_node *lwext4_create_node(struct lwext4_filesystem *lwext4fs,
 
 	ext_res->fs = lwext4fs;
 	ext_res->path = full_path;
-	ext_res->res.ops.destroy = lwext4_destroy;
 
 	if (S_ISREG(mode)) {
 		ext_res->res.pc.pages = pa_new();
@@ -374,12 +385,14 @@ static struct vfs_node *lwext4_create_node(struct lwext4_filesystem *lwext4fs,
 		ext_res->res.ops.readlink = lwext4_readlink;
 	}
 
-	struct vfs_node *node = vfs_create_node(name, parent);
+	struct vfs_node *node = vfs_create_node_(name, parent);
 	if (node == NULL) {
 		ext_res->path = NULL;
 		resource_unref((struct resource *)ext_res);
 		return NULL;
 	}
+
+	ext_res->res.ops.destroy = lwext4_destroy;
 
 	ext_res->res.node = node;
 	ext_res->res.stat.st_dev = lwext4fs->dev_id;
@@ -483,6 +496,8 @@ static void lwext4_populate_dir(struct lwext4_filesystem *lwext4fs,
 	}
 
 	ext4_direntry *de = NULL;
+	struct ext4_fs *efs = lwext4fs->bdev.fs;
+
 	while ((de = ext4_dir_entry_next(&d)) != NULL) {
 		const char *ename = (const char *)de->name;
 		if (strcmp(ename, ".") == 0 || strcmp(ename, "..") == 0) {
@@ -494,21 +509,24 @@ static void lwext4_populate_dir(struct lwext4_filesystem *lwext4fs,
 			continue;
 		}
 
-		uint32_t mode = 0;
-		ext4_mode_get(child_path, &mode);
+		struct ext4_inode_ref iref = {0};
+		if (ext4_fs_get_inode_ref(efs, de->inode, &iref) != EOK) {
+			kfree(child_path, 'HTPE');
+			continue;
+		}
 
-		uint64_t size = 0;
-		if (de->inode_type == EXT4_DE_DIR) {
-			mode = S_IFDIR | (mode & 01777);
-		} else if (de->inode_type == EXT4_DE_SYMLINK) {
-			mode = S_IFLNK | (mode & 07777);
+		uint32_t raw_mode = ext4_inode_get_mode(&efs->sb, iref.inode);
+		uint64_t size = ext4_inode_get_size(&efs->sb, iref.inode);
+		ext4_fs_put_inode_ref(&iref);
+
+		uint32_t mode = 0;
+		if (de->inode_type == EXT4_DE_DIR || S_ISDIR(raw_mode)) {
+			mode = S_IFDIR | (raw_mode & 01777);
+			size = 0;
+		} else if (de->inode_type == EXT4_DE_SYMLINK || S_ISLNK(raw_mode)) {
+			mode = S_IFLNK | (raw_mode & 07777);
 		} else {
-			mode = S_IFREG | (mode & 07777);
-			ext4_file f = {0};
-			if (ext4_fopen(&f, child_path, "rb") == EOK) {
-				size = ext4_fsize(&f);
-				ext4_fclose(&f);
-			}
+			mode = S_IFREG | (raw_mode & 07777);
 		}
 
 		struct vfs_node *child = lwext4_create_node(
@@ -517,13 +535,25 @@ static void lwext4_populate_dir(struct lwext4_filesystem *lwext4fs,
 			kfree(child_path, 'HTPE');
 			continue;
 		}
-
-		if (S_ISDIR(mode)) {
-			lwext4_populate_dir(lwext4fs, child, child_path);
-		}
 	}
 
 	ext4_dir_close(&d);
+}
+
+static void lwext4_populate(struct vfs_filesystem *fs,
+							struct vfs_node *dir_node) {
+	struct lwext4_filesystem *lwext4fs = (struct lwext4_filesystem *)fs;
+
+	if (!S_ISDIR(dir_node->res->stat.st_mode)) {
+		return;
+	}
+
+	if (dir_node->populated) {
+		return;
+	}
+
+	struct lwext4_resource *dir_res = (struct lwext4_resource *)dir_node->res;
+	lwext4_populate_dir(lwext4fs, dir_node, dir_res->path);
 }
 
 static int lwext4_mount(struct vfs_node *parent, const char *name,
@@ -542,6 +572,7 @@ static int lwext4_mount(struct vfs_node *parent, const char *name,
 	lwext4fs->backing_device = parent->res;
 	lwext4fs->fs.create = lwext4_create;
 	lwext4fs->fs.symlink = lwext4_symlink;
+	lwext4fs->fs.populate = lwext4_populate;
 	lwext4fs->dev_id = resource_create_dev_id();
 
 	size_t name_len = strlen(name);
@@ -630,6 +661,8 @@ static int lwext4_mount(struct vfs_node *parent, const char *name,
 	}
 
 	lwext4_populate_dir(lwext4fs, root, lwext4fs->mount_point);
+
+	root->populated = true;
 
 	*out = root;
 	return 0;
