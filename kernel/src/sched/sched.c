@@ -204,11 +204,11 @@ void sched_pop_thread_in_wait_queue(struct wait_queue *queue) {
 }
 
 void sched_yield(void) {
-	struct thread *me = sched_get_running_thread();
+	struct thread *running_thrd = sched_get_running_thread();
 
 	sched_arch_request_yield();
 
-	while (me->state != THREAD_RUNNING) {
+	while (running_thrd->state != THREAD_RUNNING) {
 		pause();
 	}
 }

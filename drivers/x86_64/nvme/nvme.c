@@ -56,7 +56,7 @@ static void nvme_interrupt_thread(struct queuepair *pair) {
 
 			pair->entries[subid] = NULL;
 
-			event_trigger(&pair->signal);
+			nvme_semaphore_release(&pair->queue_sem);
 
 			pair->completion.index++;
 			pair->completion.index %= pair->completion.entrycount;
@@ -92,6 +92,7 @@ static void nvme_isr_handle(registers_t *r) {
 
 static void enqueueandwait(struct queuepair *queuepair,
 						   struct entrypair *entries) {
+	nvme_semaphore_acquire(&queuepair->queue_sem);
 	struct event ev = {0};
 
 	struct subentry *subqueue = queuepair->submission.address;
@@ -246,7 +247,7 @@ static void newioqueuepair(struct nvmecontroller *controller,
 	createiosubqueue(controller, &pair->submission, id, id, 0);
 	pair->controller = controller;
 	memzero(&pair->lock, sizeof(struct spinlock));
-	event_reset(&pair->signal);
+	nvme_semaphore_init(&pair->queue_sem, QUEUEPAIR_ENTRY_COUNT);
 }
 
 static struct queuepair *pickioqueue(struct nvmecontroller *controller) {
@@ -294,6 +295,96 @@ static int iowrite(struct nvmenamespace *namespace, uint64_t prp[2],
 	return COMP_CMDINFO_STATUS(pair.comp.cmdinfo) ? -EIO : 0;
 }
 
+#define NVME_READ_AHEAD_PAGES_COUNT 32
+
+static int nvme_namespace_read_ahead(struct nvme_namespace_resource *ns,
+									 size_t start_page_idx) {
+	size_t blocks_per_page = PAGE_SIZE / ns->namespace.blocksize;
+	size_t total_pages = ns->namespace.capacity / blocks_per_page;
+
+	if (start_page_idx >= total_pages) {
+		return -EINVAL;
+	}
+
+	size_t max_pages = NVME_READ_AHEAD_PAGES_COUNT;
+	size_t mdts_pages =
+		ns->namespace.max_transfer_size_blocks / blocks_per_page;
+	if (mdts_pages > 0 && max_pages > mdts_pages) {
+		max_pages = mdts_pages;
+	}
+	if (max_pages > total_pages - start_page_idx) {
+		max_pages = total_pages - start_page_idx;
+	}
+
+	size_t count = 1;
+	while (count < max_pages &&
+		   pc_get_page((struct resource *)ns, start_page_idx + count, false) ==
+			   NULL) {
+		count++;
+	}
+
+	struct page *pages[NVME_READ_AHEAD_PAGES_COUNT] = {0};
+	size_t pages_allocated = 0;
+	for (pages_allocated = 0; pages_allocated < count; pages_allocated++) {
+		uint64_t phys = phys_alloc(PAGE_USAGE_SHARED);
+		if (phys == 0) {
+			break;
+		}
+		pages[pages_allocated] = phys_addr_to_page(phys);
+	}
+	if (pages_allocated == 0) {
+		return -ENOMEM;
+	}
+	count = pages_allocated;
+
+	uint64_t prps[2] = {pages[0]->page_frame_number << PAGE_SHIFT, 0};
+	uint64_t prp_list_phys = 0;
+
+	if (count == 2) {
+		prps[1] = pages[1]->page_frame_number << PAGE_SHIFT;
+	} else if (count > 2) {
+		prp_list_phys = phys_alloc(PAGE_USAGE_DMA);
+		if (prp_list_phys == 0) {
+			// Fall back to 2-page read
+			for (size_t i = 2; i < count; i++) {
+				phys_free(pages[i]->page_frame_number << PAGE_SHIFT);
+			}
+			count = 2;
+			prps[1] = pages[1]->page_frame_number << PAGE_SHIFT;
+		} else {
+			uint64_t *prp_list = virt_phys_to_virt(prp_list_phys);
+			for (size_t i = 1; i < count; i++) {
+				prp_list[i - 1] = pages[i]->page_frame_number << PAGE_SHIFT;
+			}
+			prps[1] = prp_list_phys;
+		}
+	}
+
+	uint64_t start_lba = start_page_idx * blocks_per_page;
+	uint64_t block_count = count * blocks_per_page;
+	int ret = ioread(&ns->namespace, prps, start_lba, block_count);
+
+	if (prp_list_phys != 0) {
+		phys_free(prp_list_phys);
+	}
+
+	if (ret < 0) {
+		for (size_t i = 0; i < count; i++) {
+			phys_free(pages[i]->page_frame_number << PAGE_SHIFT);
+		}
+		return ret;
+	}
+
+	for (size_t i = 0; i < count; i++) {
+		if (!pa_add_page_for_index(ns->res.pc.pages, start_page_idx + i,
+								   pages[i])) {
+			phys_free(pages[i]->page_frame_number << PAGE_SHIFT);
+		}
+	}
+
+	return 0;
+}
+
 ssize_t nvme_namespace_read(struct resource *res,
 							struct resource_handle *res_handle, void *buffer,
 							size_t length, off_t offset) {
@@ -311,6 +402,8 @@ ssize_t nvme_namespace_read(struct resource *res,
 	if (length == 0)
 		return 0;
 
+	mutex_acquire(&ns->res.lock);
+
 	size_t done = 0;
 	int ret = 0;
 
@@ -320,10 +413,18 @@ ssize_t nvme_namespace_read(struct resource *res,
 		size_t page_off = cur_off % PAGE_SIZE;
 		size_t to_copy = MIN(length - done, PAGE_SIZE - page_off);
 
-		struct page *cached_page = pc_get_page(res, page_idx, true);
+		struct page *cached_page = pc_get_page(res, page_idx, false);
 		if (cached_page == NULL) {
-			ret = -ENOMEM;
-			break;
+			ret = nvme_namespace_read_ahead(ns, page_idx);
+			if (ret < 0) {
+				mutex_release(&ns->res.lock);
+				return ret;
+			}
+			cached_page = pc_get_page(res, page_idx, false);
+			if (cached_page == NULL) {
+				mutex_release(&ns->res.lock);
+				return -ENOMEM;
+			}
 		}
 
 		uint8_t *page =
@@ -333,6 +434,7 @@ ssize_t nvme_namespace_read(struct resource *res,
 		done += to_copy;
 	}
 
+	mutex_release(&ns->res.lock);
 	return done > 0 ? (ssize_t)done : ret;
 }
 
@@ -353,6 +455,8 @@ ssize_t nvme_namespace_write(struct resource *res,
 	if (length == 0)
 		return 0;
 
+	mutex_acquire(&ns->res.lock);
+
 	size_t done = 0;
 	int ret = 0;
 
@@ -372,25 +476,25 @@ ssize_t nvme_namespace_write(struct resource *res,
 			virt_phys_to_virt(cached_page->page_frame_number << PAGE_SHIFT);
 		memcpy(page + page_off, (const uint8_t *)buffer + done, to_copy);
 
+		mutex_release(&ns->res.lock);
 		pc_mark_page_dirty(res, page_idx);
+		mutex_acquire(&ns->res.lock);
 
 		done += to_copy;
 	}
 
+	mutex_release(&ns->res.lock);
 	return done > 0 ? (ssize_t)done : ret;
 }
 
 int nvme_namespace_read_page(struct resource *res, struct page *page,
 							 size_t page_idx) {
 	struct nvme_namespace_resource *ns = (struct nvme_namespace_resource *)res;
-	mutex_acquire(&res->lock);
 
 	uint64_t prps[2] = {page->page_frame_number << PAGE_SHIFT, 0};
 	int ret = ioread(&ns->namespace, prps,
 					 (page_idx << PAGE_SHIFT) / ns->namespace.blocksize,
 					 PAGE_SIZE / ns->namespace.blocksize);
-
-	mutex_release(&res->lock);
 
 	return ret;
 }
@@ -398,14 +502,11 @@ int nvme_namespace_read_page(struct resource *res, struct page *page,
 int nvme_namespace_write_page(struct resource *res, struct page *page,
 							  size_t page_idx) {
 	struct nvme_namespace_resource *ns = (struct nvme_namespace_resource *)res;
-	mutex_acquire(&res->lock);
 
 	uint64_t prps[2] = {page->page_frame_number << PAGE_SHIFT, 0};
 	int ret = iowrite(&ns->namespace, prps,
 					  (page_idx << PAGE_SHIFT) / ns->namespace.blocksize,
 					  PAGE_SIZE / ns->namespace.blocksize);
-
-	mutex_release(&res->lock);
 
 	return ret;
 }
@@ -632,7 +733,8 @@ void nvme_pci_enum_callback(struct pci_device *dev, void *ctx) {
 					 controller_res->controller.dbstride);
 	controller_res->controller.adminqueue.completion.phase = 1;
 
-	event_reset(&controller_res->controller.adminqueue.signal);
+	nvme_semaphore_init(&controller_res->controller.adminqueue.queue_sem,
+						QUEUEPAIR_ENTRY_COUNT);
 
 	uint8_t vector = nvme_isr_vector++;
 

@@ -2,10 +2,13 @@
 #define NVME_H
 
 #include "../pci/pci.h"
+#include <klibc/mem.h>
 #include <locks/spinlock.h>
 #include <mm/virt.h>
 #include <sched/event.h>
+#include <sched/sched.h>
 #include <sched/thread.h>
+#include <stdatomic.h>
 #include <vfs/resource.h>
 
 #define CC_ENABLE(cc) cc = (cc) | 1
@@ -243,13 +246,40 @@ struct queuedesc {
 
 struct nvmecontroller;
 
+struct nvme_semaphore {
+	size_t size;
+	size_t count;
+	struct wait_queue waiters;
+};
+
+static inline void nvme_semaphore_init(struct nvme_semaphore *n_s,
+									   size_t length) {
+	memzero(n_s, sizeof(struct nvme_semaphore));
+	n_s->size = length;
+}
+
+static inline void nvme_semaphore_acquire(struct nvme_semaphore *n_s) {
+	if (__atomic_load_n(&n_s->count, __ATOMIC_ACQUIRE) < n_s->size) {
+		__atomic_add_fetch(&n_s->count, 1, __ATOMIC_RELEASE);
+		return;
+	}
+	sched_push_running_thread_to_wait_queue(&n_s->waiters);
+	__atomic_add_fetch(&n_s->count, 1, __ATOMIC_RELEASE);
+}
+
+static inline void nvme_semaphore_release(struct nvme_semaphore *n_s) {
+	if (__atomic_fetch_sub(&n_s->count, 1, __ATOMIC_RELEASE) == n_s->size) {
+		sched_wake_up_wait_queue(&n_s->waiters);
+	}
+}
+
 struct queuepair {
 	struct nvmecontroller *controller;
 	struct queuedesc submission;
 	struct queuedesc completion;
 	struct thread *interrupt_thread;
 	struct spinlock lock;
-	struct event signal;
+	struct nvme_semaphore queue_sem;
 	struct entrypair *entries[QUEUEPAIR_ENTRY_COUNT];
 };
 

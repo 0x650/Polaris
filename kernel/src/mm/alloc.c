@@ -17,6 +17,8 @@ static uintptr_t kernel_heap_ptr = VIRT_HEAP_ALLOCATION_ADDRESS;
 static struct spinlock kernel_heap_lock = {0};
 static tlsf_t tlsf_g = {0};
 
+#define HEAP_CANARY 0x170AEFE111EA701A
+
 void *tlsf_resize(tlsf_t *t, size_t req_size) {
 	(void)t;
 
@@ -42,8 +44,17 @@ void *tlsf_resize(tlsf_t *t, size_t req_size) {
 }
 
 void *kmalloc(size_t size, uint32_t tag) {
+	if (size == 0) {
+		return NULL;
+	}
+
 	size_t length = size;
 	size += sizeof(struct alloc_header);
+
+#ifdef HEAP_TRACKING
+	size += sizeof(uint64_t);
+#endif
+
 	size = ALIGN_UP(size, 0x10);
 
 	spinlock_acquire(&kernel_heap_lock);
@@ -56,6 +67,15 @@ void *kmalloc(size_t size, uint32_t tag) {
 
 	allocation->tag = tag;
 	allocation->length = length;
+
+#ifdef HEAP_TRACKING
+	uint64_t canary = HEAP_CANARY;
+	memcpy((uint8_t *)(allocation + 1) + length, &canary, sizeof(canary));
+	if (tracked_count < MAX_TRACKED_ALLOCS) {
+		tracked_allocs[tracked_count++] = allocation;
+	}
+	memset(allocation + 1, 0x5A, length);
+#endif
 
 	spinlock_release(&kernel_heap_lock);
 
@@ -77,6 +97,15 @@ void kfree(void *ptr, uint32_t tag) {
 	allocation->tag = 'PAEH';
 
 	spinlock_acquire(&kernel_heap_lock);
+
+#ifdef HEAP_TRACKING
+	uint64_t canary = 0;
+	memcpy(&canary, ptr + allocation->length, sizeof(canary));
+	if (canary != HEAP_CANARY) {
+		PANIC("Heap canary smashed ptr %p tag %x got %lx", ptr, tag, canary);
+	}
+	memset(allocation + 1, 0xC4, allocation->length);
+#endif
 
 	tlsf_free(&tlsf_g, allocation);
 

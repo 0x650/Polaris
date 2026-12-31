@@ -97,7 +97,7 @@ int partition_enumerate_gpt(struct resource *res, char *root_name) {
 		devtmpfs_add_device((struct resource *)part_dev, dev_name, NULL);
 	}
 
-	return true;
+	return 0;
 }
 
 static int partition_enumerate_mbr(struct resource *res, char *root_name) {
@@ -142,7 +142,8 @@ static int partition_enumerate_mbr(struct resource *res, char *root_name) {
 				part_dev->start + part_dev->sectors);
 		devtmpfs_add_device((struct resource *)part_dev, dev_name, NULL);
 	}
-	return true;
+
+	return 0;
 }
 
 void partition_enumerate(struct resource *res, char *root_name) {
@@ -152,17 +153,24 @@ void partition_enumerate(struct resource *res, char *root_name) {
 	if (root_name == NULL)
 		return;
 
-	if (partition_enumerate_gpt(res, root_name)) {
+	int ret = partition_enumerate_gpt(res, root_name);
+
+	if (!(ret < 0)) {
 		kprintf("part: %s is a GPT drive!\r\n", root_name);
 		return;
 	}
 
-	if (partition_enumerate_mbr(res, root_name)) {
+	kprintf("part: GPT enumeration failed: %d\r\n", ret);
+
+	ret = partition_enumerate_mbr(res, root_name);
+	if (!(ret < 0)) {
 		kprintf("part: %s is a MBR drive!\r\n", root_name);
 		kprintf("part: This might not work since I have not tested it "
 				"extensively\r\n");
 		return;
 	}
+
+	kprintf("part: MBR enumeration failed: %d\r\n", ret);
 
 	kprintf("part: %s possibly unitialized drive?\r\n", root_name);
 }

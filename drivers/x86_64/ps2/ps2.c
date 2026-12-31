@@ -1,6 +1,5 @@
 #include <asm/asm.h>
 #include <debug/debug.h>
-#include <dev/ps2.h>
 #include <errno.h>
 #include <io/ports.h>
 #include <klibc/elf.h>
